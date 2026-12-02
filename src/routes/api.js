@@ -7,6 +7,7 @@ const way2api = require('../services/way2api');
 const cyrus = require('../services/cyrus');
 const cheapkart = require('../services/cheapkart');
 const cashfree = require('../services/cashfree');
+const fast2sms = require('../services/fast2sms');
 
 // Helper wrapper
 const success = (res, data = {}, message = 'Success') => res.json({ success: true, message, data });
@@ -105,25 +106,42 @@ const getAuthenticatedUser = (req) => {
   };
 };
 
-// --- AUTH ---
-router.post('/auth/send-otp', (req, res) => {
+// --- AUTH (Powered by Live Fast2SMS Dynamic DLT OTP) ---
+router.post('/auth/send-otp', async (req, res) => {
   const { phone } = req.body;
-  if (!phone) return fail(res, 'Phone is required');
-  success(res, { otp: '123456', phone }, `OTP sent successfully to +91 ${phone}`);
+  if (!phone) return fail(res, 'Phone number is required.', 400);
+
+  const result = await fast2sms.sendOtp(phone);
+  if (!result.success) {
+    return fail(res, result.error || 'Failed to send OTP.', result.statusCode || 400);
+  }
+
+  success(res, {
+    phone: result.phone,
+    requestId: result.requestId,
+    expiresInSeconds: result.expiresInSeconds
+  }, `OTP sent successfully to +91 ${result.phone}`);
 });
 
 router.post('/auth/verify-otp', (req, res) => {
   const { phone, otp } = req.body;
-  if (!phone) return fail(res, 'Phone is required');
+  if (!phone) return fail(res, 'Phone number is required.', 400);
+  if (!otp) return fail(res, 'OTP is required.', 400);
 
-  let user = db.getUser(phone);
+  const verification = fast2sms.verifyOtp(phone, otp);
+  if (!verification.success) {
+    return fail(res, verification.error || 'Invalid or expired OTP.', verification.statusCode || 400);
+  }
+
+  const cleanPhone = verification.phone;
+  let user = db.getUser(cleanPhone);
   let isNewUser = false;
   if (!user) {
     isNewUser = true;
     user = {
       id: 'FP_USER_' + Date.now().toString().slice(-4),
       name: 'New FlamePay User',
-      phone: phone.startsWith('+91') ? phone : '+91 ' + phone,
+      phone: '+91 ' + cleanPhone,
       email: '',
       isVip: false,
       kycStatus: 'pending',
