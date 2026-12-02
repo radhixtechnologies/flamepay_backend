@@ -134,7 +134,7 @@ const getBalance = async () => {
   const { memberId, pin } = getCredentials();
   const url = `${CYRUS_BASE}/api/GetOperator.aspx?memberid=${encodeURIComponent(memberId)}&pin=${encodeURIComponent(pin)}&Method=getbalance`;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     const data = await res.json();
     return data;
   } catch (err) {
@@ -150,7 +150,7 @@ const getOperators = async () => {
   const { memberId, pin } = getCredentials();
   const url = `${CYRUS_BASE}/api/GetOperator.aspx?memberid=${encodeURIComponent(memberId)}&pin=${encodeURIComponent(pin)}&Method=getoperator`;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     const data = await res.json();
     return data;
   } catch (err) {
@@ -166,7 +166,7 @@ const getCircles = async () => {
   const { memberId, pin } = getCredentials();
   const url = `${CYRUS_BASE}/api/GetOperator.aspx?memberid=${encodeURIComponent(memberId)}&pin=${encodeURIComponent(pin)}&Method=getcircle`;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     const data = await res.json();
     return data;
   } catch (err) {
@@ -176,8 +176,20 @@ const getCircles = async () => {
 };
 
 /**
+ * Normalize Cyrus response status string
+ */
+const normalizeCyrusStatus = (rawStatus) => {
+  const s = String(rawStatus || '').toUpperCase().trim();
+  if (s === 'SUCCESS' || s === '1' || s === 'TXN_SUCCESS') return 'SUCCESS';
+  if (s === 'PENDING' || s === 'PROCESS' || s === 'PROCESSING' || s === 'ACCEPTED' || s === 'IN_PROCESS') {
+    return 'PENDING';
+  }
+  return 'FAILURE';
+};
+
+/**
  * Execute Live Recharge (Mobile or DTH)
- * Returns normalized object: { success, status, apiTransId, operatorRef, message, raw }
+ * Returns normalized object: { success, status, apiTransId, operatorRef, errorMessage, raw }
  */
 const executeRecharge = async ({
   number,
@@ -190,8 +202,9 @@ const executeRecharge = async ({
   const { memberId, pin } = getCredentials();
   const opCode = resolveOperatorCode(operator, type);
   const circleCode = resolveCircleCode(circle);
-  const txn = usertx || `FP${Date.now()}`;
-  const cleanNumber = String(number).replace(/[^0-9]/g, '');
+  const txn = String(usertx || `FP${Date.now()}`).replace(/[^a-zA-Z0-9]/g, '').slice(0, 24);
+  const digits = String(number).replace(/[^0-9]/g, '');
+  const cleanNumber = type === 'mobile' && digits.length >= 10 ? digits.slice(-10) : digits;
 
   // Sandbox / Test Mode Guard: Protects real Cyrus wallet balance during testing
   if (isSandboxMode) {
@@ -212,8 +225,11 @@ const executeRecharge = async ({
   console.log(`[Cyrus Recharge Request] URL: ${CYRUS_BASE}/services_cyapi/recharge_cyapi.aspx?memberid=${memberId}&...&number=${cleanNumber}&op=${opCode}&circle=${circleCode}&amt=${amount}&tx=${txn}`);
 
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    // Telecom operators via Cyrus frequently take 12-30s to respond synchronously
+    const res = await fetch(url, { signal: AbortSignal.timeout(45000) });
     const text = await res.text();
+    console.log('[Cyrus Recharge Raw Response]:', text.slice(0, 500));
+
     let data;
     try {
       data = JSON.parse(text);
@@ -223,24 +239,51 @@ const executeRecharge = async ({
 
     // Cyrus response format:
     // { ApiTransID: "123", Status: "SUCCESS" | "PENDING" | "FAILURE", ErrorMessage: "", OperatorRef: "..." }
-    const status = (data.Status || '').toUpperCase();
+    const status = normalizeCyrusStatus(data.Status || data.status);
     const isSuccess = status === 'SUCCESS' || status === 'PENDING';
 
     return {
       success: isSuccess,
-      status: status || 'PENDING',
-      apiTransId: data.ApiTransID || '',
-      operatorRef: data.OperatorRef || `REF${Math.floor(10000000 + Math.random() * 90000000)}`,
-      errorMessage: data.ErrorMessage || '',
+      status,
+      apiTransId: data.ApiTransID || data.ApiTransId || '',
+      operatorRef: data.OperatorRef || data.OperatorId || (isSuccess ? `REF${Math.floor(10000000 + Math.random() * 90000000)}` : ''),
+      errorMessage: data.ErrorMessage || data.Message || (isSuccess ? '' : (data.rawText || 'Recharge rejected by operator')),
       transactionDate: data.TransactionDate || new Date().toISOString(),
       raw: data
     };
   } catch (err) {
     console.error('[Cyrus executeRecharge Error]:', err.message);
+    const isTimeout = err.name === 'TimeoutError' || /timeout|aborted/i.test(err.message);
+    if (isTimeout) {
+      // Check status with Cyrus before deciding outcome
+      const statusCheck = await checkStatus(txn);
+      const rawUpper = String(statusCheck?.raw || '').toUpperCase();
+      console.log('[Cyrus Timeout Fallback Status Check]:', statusCheck?.raw);
+      if (rawUpper.includes('SUCCESS')) {
+        return {
+          success: true,
+          status: 'SUCCESS',
+          apiTransId: txn,
+          operatorRef: `REF${Math.floor(10000000 + Math.random() * 90000000)}`,
+          errorMessage: '',
+          raw: statusCheck
+        };
+      }
+      if (rawUpper.includes('PENDING')) {
+        return {
+          success: true,
+          status: 'PENDING',
+          apiTransId: txn,
+          operatorRef: `REF${Math.floor(10000000 + Math.random() * 90000000)}`,
+          errorMessage: '',
+          raw: statusCheck
+        };
+      }
+    }
     return {
       success: false,
       status: 'FAILURE',
-      errorMessage: err.message,
+      errorMessage: isTimeout ? 'Operator gateway took too long to respond (timeout).' : err.message,
       operatorRef: ''
     };
   }
@@ -264,7 +307,7 @@ const fetchBill = async ({ operator, consumerNumber }) => {
     const res = await fetch(url, {
       method: 'POST',
       body: formData,
-      signal: AbortSignal.timeout(6000)
+      signal: AbortSignal.timeout(15000)
     });
 
     const data = await res.json();
@@ -307,7 +350,7 @@ const payBill = async ({
   const url = `${CYRUS_BASE}/services_cyapi/recharge_cyapi.aspx?memberid=${encodeURIComponent(memberId)}&pin=${encodeURIComponent(pin)}&number=${cleanNumber}&operator=${encodeURIComponent(operator)}&circle=${circle}&amount=${amount}&usertx=${txn}&account=${encodeURIComponent(account || cleanNumber)}&othervalue=${encodeURIComponent(othervalue)}&othervalue1=${encodeURIComponent(othervalue1)}&format=json&RechargeMode=1`;
 
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(45000) });
     const text = await res.text();
     let data;
     try {
@@ -316,13 +359,14 @@ const payBill = async ({
       data = { rawText: text };
     }
 
-    const status = (data.Status || '').toUpperCase();
+    const status = normalizeCyrusStatus(data.Status || data.status);
+    const isSuccess = status === 'SUCCESS' || status === 'PENDING';
     return {
-      success: status === 'SUCCESS' || status === 'PENDING',
-      status: status || 'PENDING',
+      success: isSuccess,
+      status,
       apiTransId: data.ApiTransID || '',
-      operatorRef: data.OperatorRef || `REC${Math.floor(100000 + Math.random() * 900000)}`,
-      errorMessage: data.ErrorMessage || '',
+      operatorRef: data.OperatorRef || (isSuccess ? `REC${Math.floor(100000 + Math.random() * 900000)}` : ''),
+      errorMessage: data.ErrorMessage || (isSuccess ? '' : (data.rawText || 'Bill payment failed')),
       raw: data
     };
   } catch (err) {

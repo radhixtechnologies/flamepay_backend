@@ -865,12 +865,15 @@ router.post('/recharge/pay', async (req, res) => {
     }
     if (cyrusRes && cyrusRes.status) {
       const s = cyrusRes.status.toUpperCase();
-      if (s === 'FAILURE') status = 'failed';
-      else if (s === 'PENDING') status = 'pending';
-      else status = 'success';
+      if (s === 'PENDING') status = 'pending';
+      else if (s === 'SUCCESS') status = 'success';
+      else status = 'failed';
+    } else if (!cyrusRes || !cyrusRes.success) {
+      status = 'failed';
     }
   } catch (err) {
     console.error('[Cyrus Execution Error]:', err.message);
+    status = 'failed';
   }
 
   const newTxn = {
@@ -2873,7 +2876,17 @@ router.post('/payment/cashfree/verify-and-recharge', async (req, res) => {
   if (processedCashfreeOrders.has(orderId)) {
     const existingTxn = db.transactions.find(t => t.cfOrderId === orderId || t.id.includes(orderId));
     if (existingTxn) {
-      return success(res, existingTxn, 'Order already processed successfully.');
+      return success(res, {
+        transactionId: existingTxn.id,
+        operatorRefNumber: existingTxn.operatorRefNumber || '',
+        apiTransId: existingTxn.apiTransId || '',
+        amount: existingTxn.amount,
+        timestamp: existingTxn.timestamp,
+        status: existingTxn.status,
+        serviceType: existingTxn.category === 'dth' ? 'DTH Recharge' : 'Mobile Recharge',
+        targetTitle: `${existingTxn.operatorName || 'Recharge'} - ${existingTxn.mobile || ''}`,
+        paymentMode: existingTxn.paymentMode || 'Cashfree UPI'
+      }, 'Order already processed successfully.');
     }
   }
 
@@ -2928,7 +2941,7 @@ router.post('/payment/cashfree/verify-and-recharge', async (req, res) => {
     }
 
     // Execute Live Cyrus Recharge
-    const txnId = 'FP_CF_' + Date.now();
+    const txnId = 'FPCF' + Date.now();
     let opRef = 'OP' + Math.floor(100000000 + Math.random() * 900000000);
     let status = 'success';
     let cyrusInfo = null;
@@ -2949,12 +2962,16 @@ router.post('/payment/cashfree/verify-and-recharge', async (req, res) => {
       }
       if (cyrusRes && cyrusRes.status) {
         const s = cyrusRes.status.toUpperCase();
-        if (s === 'FAILURE') status = 'failed';
-        else if (s === 'PENDING') status = 'pending';
-        else status = 'success';
+        if (s === 'PENDING') status = 'pending';
+        else if (s === 'SUCCESS') status = 'success';
+        else status = 'failed';
+      } else if (!cyrusRes || !cyrusRes.success) {
+        status = 'failed';
       }
     } catch (err) {
       console.error('[Cyrus Execution via Cashfree Error]:', err.message);
+      status = 'failed';
+      cyrusInfo = { errorMessage: err.message };
     }
 
     const newTxn = {
