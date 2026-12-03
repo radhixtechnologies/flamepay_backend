@@ -2791,9 +2791,213 @@ router.post('/contact/submit', (req, res) => {
 // CASHFREE PAYMENT GATEWAY INTEGRATION (UPI ONLY)
 // ============================================================================
 
-// In-memory cache for processed Cashfree orders to prevent duplicate recharges
+// In-memory cache & concurrency locks for Cashfree orders to prevent duplicate recharges
 const processedCashfreeOrders = new Set();
 const pendingCashfreeOrders = new Map();
+const inFlightCashfreeOrders = new Map();
+const cashfreeOrderResults = new Map();
+
+/**
+ * Shared atomic helper: Verifies payment with Cashfree and executes live Cyrus recharge once per order.
+ * Safe for concurrent calls from Webhook, Return URL, and Mobile App.
+ */
+async function processPaidCashfreeOrder({
+  orderId,
+  userFallback = null,
+  mobileFallback = '',
+  operatorFallback = '',
+  circleFallback = '',
+  amountFallback = 0,
+  serviceTypeFallback = ''
+}) {
+  if (processedCashfreeOrders.has(orderId)) {
+    const cached = cashfreeOrderResults.get(orderId);
+    if (cached) return { ...cached, alreadyProcessed: true };
+
+    const existingTxn = db.transactions.find(t => t.cfOrderId === orderId || t.id.includes(orderId));
+    if (existingTxn) {
+      return {
+        ok: true,
+        alreadyProcessed: true,
+        httpStatus: 200,
+        message: 'Order already processed successfully.',
+        data: {
+          transactionId: existingTxn.id,
+          operatorRefNumber: existingTxn.operatorRefNumber || '',
+          apiTransId: existingTxn.apiTransId || '',
+          amount: existingTxn.amount,
+          timestamp: existingTxn.timestamp,
+          status: existingTxn.status,
+          serviceType: existingTxn.category === 'dth' ? 'DTH Recharge' : 'Mobile Recharge',
+          targetTitle: `${existingTxn.operatorName || 'Recharge'} - ${existingTxn.mobile || ''}`,
+          paymentMode: existingTxn.paymentMode || 'Cashfree UPI'
+        }
+      };
+    }
+  }
+
+  if (inFlightCashfreeOrders.has(orderId)) {
+    return await inFlightCashfreeOrders.get(orderId);
+  }
+
+  const executionPromise = (async () => {
+    const orderCtx = pendingCashfreeOrders.get(orderId) || {};
+    const user = (orderCtx.userId && db.getUser(orderCtx.userId)) || userFallback || db.currentUser || db.users[0];
+    const targetMobile = mobileFallback || orderCtx.mobile || user.phone;
+    const targetOperator = operatorFallback || orderCtx.operator || 'Jio';
+    const targetCircle = circleFallback || orderCtx.circle || 'Delhi';
+    const numAmount = Number(amountFallback || orderCtx.amount || 19);
+    const targetServiceType = serviceTypeFallback || orderCtx.serviceType || 'Mobile Recharge';
+    const isDth = (targetServiceType || '').toLowerCase().includes('dth');
+
+    const orderStatus = await cashfree.getOrder(orderId);
+    const isPaid = orderStatus.isPaid ||
+      (orderStatus.orderStatus && orderStatus.orderStatus.toUpperCase() === 'PAID') ||
+      orderStatus.isSimulated;
+
+    if (!isPaid) {
+      return {
+        ok: false,
+        httpStatus: 402,
+        message: `Payment is not completed yet. Current status: ${orderStatus.orderStatus || 'PENDING'}`,
+        orderStatus: orderStatus.orderStatus || 'PENDING'
+      };
+    }
+
+    // Lock order permanently as processed before hitting Cyrus
+    processedCashfreeOrders.add(orderId);
+
+    if (orderCtx.purpose === 'wallet_topup') {
+      user.walletBalance = (user.walletBalance || 0) + numAmount;
+      const txnId = 'FPWT' + Date.now();
+      const topupTxn = {
+        id: txnId,
+        userId: user.id,
+        userName: user.name,
+        title: 'Wallet Top-up via UPI',
+        subtitle: `Added ₹${numAmount} • Cashfree UPI`,
+        amount: numAmount,
+        timestamp: new Date().toISOString(),
+        status: 'success',
+        category: 'wallet_topup',
+        paymentMode: 'Cashfree UPI',
+        cfOrderId: orderId
+      };
+      db.transactions.unshift(topupTxn);
+      const outcome = {
+        ok: true,
+        httpStatus: 200,
+        message: `₹${numAmount} added to wallet successfully via Cashfree UPI!`,
+        data: {
+          newBalance: user.walletBalance,
+          transactionId: txnId,
+          amount: numAmount,
+          status: 'success'
+        }
+      };
+      cashfreeOrderResults.set(orderId, outcome);
+      return outcome;
+    }
+
+    const txnId = 'FPCF' + Date.now();
+    let opRef = 'OP' + Math.floor(100000000 + Math.random() * 900000000);
+    let status = 'success';
+    let cyrusInfo = null;
+
+    try {
+      const cyrusRes = await cyrus.executeRecharge({
+        number: targetMobile,
+        operator: targetOperator,
+        circle: targetCircle,
+        amount: numAmount,
+        usertx: txnId,
+        type: isDth ? 'dth' : 'mobile'
+      });
+
+      cyrusInfo = cyrusRes;
+      if (cyrusRes && cyrusRes.operatorRef && cyrusRes.operatorRef.trim() !== '') {
+        opRef = cyrusRes.operatorRef;
+      }
+      if (cyrusRes && cyrusRes.status) {
+        const s = cyrusRes.status.toUpperCase();
+        if (s === 'PENDING') status = 'pending';
+        else if (s === 'SUCCESS') status = 'success';
+        else status = 'failed';
+      } else if (!cyrusRes || !cyrusRes.success) {
+        status = 'failed';
+      }
+    } catch (err) {
+      console.error('[Cyrus Execution via Cashfree Error]:', err.message);
+      status = 'failed';
+      cyrusInfo = { errorMessage: err.message };
+    }
+
+    const newTxn = {
+      id: txnId,
+      userId: user.id,
+      userName: user.name,
+      title: `${targetOperator} ${isDth ? 'DTH' : 'Recharge'}`,
+      subtitle: `+91 ${targetMobile} • Cashfree UPI`,
+      amount: numAmount,
+      timestamp: new Date().toISOString(),
+      status,
+      category: isDth ? 'dth' : 'recharge',
+      operatorName: targetOperator,
+      operatorRefNumber: opRef,
+      apiTransId: cyrusInfo?.apiTransId || '',
+      mobile: targetMobile.startsWith('+91') ? targetMobile : '+91 ' + targetMobile,
+      paymentMode: 'Cashfree UPI',
+      cfOrderId: orderId
+    };
+
+    db.transactions.unshift(newTxn);
+
+    if (status === 'failed') {
+      user.walletBalance = (user.walletBalance || 0) + numAmount;
+      const failOutcome = {
+        ok: false,
+        httpStatus: 400,
+        message: cyrusInfo?.errorMessage
+          ? `Operator recharge failed: ${cyrusInfo.errorMessage}. Amount ₹${numAmount} has been credited to your FlamePay Wallet.`
+          : `Recharge failed. ₹${numAmount} credited to your FlamePay Wallet.`,
+        data: {
+          transactionId: txnId,
+          status: 'refunded_to_wallet',
+          walletBalance: user.walletBalance,
+          errorMessage: cyrusInfo?.errorMessage
+        }
+      };
+      cashfreeOrderResults.set(orderId, failOutcome);
+      return failOutcome;
+    }
+
+    const successOutcome = {
+      ok: true,
+      httpStatus: 200,
+      message: 'Recharge completed successfully via Cashfree UPI!',
+      data: {
+        transactionId: txnId,
+        operatorRefNumber: opRef,
+        apiTransId: cyrusInfo?.apiTransId || '',
+        amount: numAmount,
+        timestamp: new Date().toISOString(),
+        status,
+        serviceType: targetServiceType,
+        targetTitle: `${targetOperator} - ${targetMobile}`,
+        paymentMode: 'Cashfree UPI'
+      }
+    };
+    cashfreeOrderResults.set(orderId, successOutcome);
+    return successOutcome;
+  })();
+
+  inFlightCashfreeOrders.set(orderId, executionPromise);
+  try {
+    return await executionPromise;
+  } finally {
+    inFlightCashfreeOrders.delete(orderId);
+  }
+}
 
 /**
  * 1. Create Cashfree Order strictly restricted to UPI
@@ -2882,166 +3086,33 @@ router.post('/payment/cashfree/verify-and-recharge', async (req, res) => {
     operatorId,
     circle,
     amount,
-    planId,
-    serviceType = 'Mobile Recharge'
+    serviceType
   } = req.body;
 
   if (!orderId) {
     return fail(res, 'orderId is required to verify payment.', 400);
   }
 
-  // Idempotency: Check if already processed
-  if (processedCashfreeOrders.has(orderId)) {
-    const existingTxn = db.transactions.find(t => t.cfOrderId === orderId || t.id.includes(orderId));
-    if (existingTxn) {
-      return success(res, {
-        transactionId: existingTxn.id,
-        operatorRefNumber: existingTxn.operatorRefNumber || '',
-        apiTransId: existingTxn.apiTransId || '',
-        amount: existingTxn.amount,
-        timestamp: existingTxn.timestamp,
-        status: existingTxn.status,
-        serviceType: existingTxn.category === 'dth' ? 'DTH Recharge' : 'Mobile Recharge',
-        targetTitle: `${existingTxn.operatorName || 'Recharge'} - ${existingTxn.mobile || ''}`,
-        paymentMode: existingTxn.paymentMode || 'Cashfree UPI'
-      }, 'Order already processed successfully.');
-    }
-  }
-
-  // Fetch context from pending order or fallback to body
-  const orderCtx = pendingCashfreeOrders.get(orderId) || {};
-  const targetMobile = mobileNumber || mobile || orderCtx.mobile || user.phone;
-  const targetOperator = operatorId || operator || orderCtx.operator || 'Jio';
-  const targetCircle = circle || orderCtx.circle || 'Delhi';
-  const numAmount = Number(amount || orderCtx.amount || 19);
-  const targetServiceType = serviceType || orderCtx.serviceType || 'Mobile Recharge';
-  const isDth = (targetServiceType || '').toLowerCase().includes('dth');
-
   try {
-    // Check payment status with Cashfree
-    const orderStatus = await cashfree.getOrder(orderId);
+    const outcome = await processPaidCashfreeOrder({
+      orderId,
+      userFallback: user,
+      mobileFallback: mobileNumber || mobile || '',
+      operatorFallback: operatorId || operator || '',
+      circleFallback: circle || '',
+      amountFallback: amount ? Number(amount) : 0,
+      serviceTypeFallback: serviceType || ''
+    });
 
-    const isPaid = orderStatus.isPaid || 
-      (orderStatus.orderStatus && orderStatus.orderStatus.toUpperCase() === 'PAID') ||
-      orderStatus.isSimulated;
-
-    if (!isPaid) {
-      return fail(res, `Payment is not completed yet. Current status: ${orderStatus.orderStatus || 'PENDING'}`, 402);
-    }
-
-    // Mark as processed immediately to prevent duplicate runs
-    processedCashfreeOrders.add(orderId);
-
-    // If purpose is wallet topup
-    if (orderCtx.purpose === 'wallet_topup') {
-      user.walletBalance = (user.walletBalance || 0) + numAmount;
-      const txnId = 'FP_WT_' + Date.now();
-      const topupTxn = {
-        id: txnId,
-        userId: user.id,
-        userName: user.name,
-        title: 'Wallet Top-up via UPI',
-        subtitle: `Added ₹${numAmount} • Cashfree UPI`,
-        amount: numAmount,
-        timestamp: new Date().toISOString(),
-        status: 'success',
-        category: 'wallet_topup',
-        paymentMode: 'Cashfree UPI',
-        cfOrderId: orderId
-      };
-      db.transactions.unshift(topupTxn);
-      return success(res, {
-        newBalance: user.walletBalance,
-        transactionId: txnId,
-        amount: numAmount,
-        status: 'success'
-      }, `₹${numAmount} added to wallet successfully via Cashfree UPI!`);
-    }
-
-    // Execute Live Cyrus Recharge
-    const txnId = 'FPCF' + Date.now();
-    let opRef = 'OP' + Math.floor(100000000 + Math.random() * 900000000);
-    let status = 'success';
-    let cyrusInfo = null;
-
-    try {
-      const cyrusRes = await cyrus.executeRecharge({
-        number: targetMobile,
-        operator: targetOperator,
-        circle: targetCircle,
-        amount: numAmount,
-        usertx: txnId,
-        type: isDth ? 'dth' : 'mobile'
-      });
-
-      cyrusInfo = cyrusRes;
-      if (cyrusRes && cyrusRes.operatorRef && cyrusRes.operatorRef.trim() !== '') {
-        opRef = cyrusRes.operatorRef;
-      }
-      if (cyrusRes && cyrusRes.status) {
-        const s = cyrusRes.status.toUpperCase();
-        if (s === 'PENDING') status = 'pending';
-        else if (s === 'SUCCESS') status = 'success';
-        else status = 'failed';
-      } else if (!cyrusRes || !cyrusRes.success) {
-        status = 'failed';
-      }
-    } catch (err) {
-      console.error('[Cyrus Execution via Cashfree Error]:', err.message);
-      status = 'failed';
-      cyrusInfo = { errorMessage: err.message };
-    }
-
-    const newTxn = {
-      id: txnId,
-      userId: user.id,
-      userName: user.name,
-      title: `${targetOperator} ${isDth ? 'DTH' : 'Recharge'}`,
-      subtitle: `+91 ${targetMobile} • Cashfree UPI`,
-      amount: numAmount,
-      timestamp: new Date().toISOString(),
-      status,
-      category: isDth ? 'dth' : 'recharge',
-      operatorName: targetOperator,
-      operatorRefNumber: opRef,
-      apiTransId: cyrusInfo?.apiTransId || '',
-      mobile: targetMobile.startsWith('+91') ? targetMobile : '+91 ' + targetMobile,
-      paymentMode: 'Cashfree UPI',
-      cfOrderId: orderId
-    };
-
-    // Push into Admin Ledger
-    db.transactions.unshift(newTxn);
-
-    if (status === 'failed') {
-      // Since payment was deducted via UPI, credit the amount to user's wallet as instant refund!
-      user.walletBalance = (user.walletBalance || 0) + numAmount;
-      return res.status(400).json({
+    if (!outcome.ok) {
+      return res.status(outcome.httpStatus || 400).json({
         success: false,
-        message: cyrusInfo?.errorMessage 
-          ? `Operator recharge failed: ${cyrusInfo.errorMessage}. Amount ₹${numAmount} has been credited to your FlamePay Wallet.`
-          : `Recharge failed. ₹${numAmount} credited to your FlamePay Wallet.`,
-        data: {
-          transactionId: txnId,
-          status: 'refunded_to_wallet',
-          walletBalance: user.walletBalance,
-          errorMessage: cyrusInfo?.errorMessage
-        }
+        message: outcome.message,
+        data: outcome.data
       });
     }
 
-    success(res, {
-      transactionId: txnId,
-      operatorRefNumber: opRef,
-      apiTransId: cyrusInfo?.apiTransId || '',
-      amount: numAmount,
-      timestamp: new Date().toISOString(),
-      status,
-      serviceType: targetServiceType,
-      targetTitle: `${targetOperator} - ${targetMobile}`,
-      paymentMode: 'Cashfree UPI'
-    }, 'Recharge completed successfully via Cashfree UPI!');
-
+    return success(res, outcome.data, outcome.message);
   } catch (err) {
     console.error('[Cashfree verify-and-recharge error]:', err);
     fail(res, err.message || 'Error processing recharge after payment', 500);
@@ -3068,30 +3139,53 @@ router.get('/payment/cashfree/order/:orderId', async (req, res) => {
 /**
  * 4. Cashfree Webhook Listener
  * POST /api/v1/payment/cashfree/webhook
+ * Automatically verifies PAID status and triggers live Cyrus recharge when Cashfree notifies our server
  */
 router.post('/payment/cashfree/webhook', async (req, res) => {
-  console.log('[Cashfree Webhook Received]:', JSON.stringify(req.body));
-  // Acknowledge Cashfree quickly
+  try {
+    console.log('[Cashfree Webhook Received]:', JSON.stringify(req.body));
+    const orderId =
+      req.body?.data?.order?.order_id ||
+      req.body?.order_id ||
+      req.body?.orderId ||
+      '';
+
+    if (orderId) {
+      const outcome = await processPaidCashfreeOrder({ orderId });
+      console.log(`[Cashfree Webhook Processed] Order: ${orderId}, ok: ${outcome.ok}, msg: ${outcome.message}`);
+      return res.status(200).json({ status: 'OK', orderId, processed: outcome.ok });
+    }
+  } catch (err) {
+    console.error('[Cashfree Webhook Processing Error]:', err.message);
+  }
   res.status(200).json({ status: 'OK' });
 });
 
 /**
  * 5. Cashfree Return Page
  * GET /api/v1/payment/cashfree/return
+ * Auto-verifies payment + triggers recharge, then redirects directly back into FlamePay app
  */
 router.get('/payment/cashfree/return', (req, res) => {
   const { order_id } = req.query;
+  const safeOrderId = String(order_id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const appDeepLink = `flamepay://payment/return?order_id=${encodeURIComponent(safeOrderId)}`;
+  const androidIntentLink = `intent://payment/return?order_id=${encodeURIComponent(safeOrderId)}#Intent;scheme=flamepay;package=com.flamepay.flamepay;end`;
+
   res.send(`
     <!DOCTYPE html>
     <html>
     <head>
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
-      <title>Payment Received - FlamePay</title>
+      <title>Confirming Payment - FlamePay</title>
       <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; text-align: center; padding: 40px 20px; background: #f8fafc; color: #1e293b; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; text-align: center; padding: 32px 16px; background: #f8fafc; color: #1e293b; }
         .card { max-width: 420px; margin: 40px auto; background: white; padding: 32px 24px; border-radius: 20px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.08); }
-        .icon { width: 64px; height: 64px; background: #ecfdf5; color: #10b981; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 32px; margin: 0 auto 16px; }
+        .spinner { width: 52px; height: 52px; border: 4px solid #e2e8f0; border-top-color: #2563eb; border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 18px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .icon { display: none; width: 64px; height: 64px; background: #ecfdf5; color: #10b981; border-radius: 50%; align-items: center; justify-content: center; font-size: 32px; margin: 0 auto 16px; }
+        .icon.error { background: #fef2f2; color: #ef4444; }
         h2 { margin: 0 0 8px; color: #0f172a; font-size: 20px; }
         p { color: #64748b; font-size: 14px; margin: 0 0 24px; line-height: 1.5; }
         .btn { display: inline-block; background: #2563eb; color: white; padding: 12px 28px; border-radius: 12px; font-weight: 600; text-decoration: none; font-size: 15px; }
@@ -3099,15 +3193,58 @@ router.get('/payment/cashfree/return', (req, res) => {
     </head>
     <body>
       <div class="card">
-        <div class="icon">✓</div>
-        <h2>Payment Processed!</h2>
-        <p>Order ID: <b>${order_id || 'Completed'}</b><br>Please return to the FlamePay app to see your recharge status.</p>
-        <a class="btn" href="flamepay://payment/return?order_id=${encodeURIComponent(order_id || '')}">Return to FlamePay</a>
+        <div class="spinner" id="spinner"></div>
+        <div class="icon" id="statusIcon">✓</div>
+        <h2 id="title">Confirming Payment...</h2>
+        <p id="desc">Order ID: <b>${safeOrderId || 'Checking'}</b><br>Verifying Cashfree UPI payment & activating your recharge...</p>
+        <a class="btn" id="returnBtn" href="${androidIntentLink}">Return to FlamePay</a>
       </div>
       <script>
-        setTimeout(function() {
-          window.location.href = "flamepay://payment/return?order_id=${encodeURIComponent(order_id || '')}";
-        }, 1200);
+        var orderId = "${safeOrderId}";
+        var appUrl = "${appDeepLink}";
+        var intentUrl = "${androidIntentLink}";
+
+        function redirectToApp() {
+          try {
+            window.location.href = intentUrl;
+            setTimeout(function() { window.location.href = appUrl; }, 400);
+          } catch (e) {
+            window.location.href = appUrl;
+          }
+        }
+
+        async function confirmAndReturn() {
+          if (!orderId) {
+            redirectToApp();
+            return;
+          }
+          try {
+            const resp = await fetch('/api/v1/payment/cashfree/verify-and-recharge', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ orderId: orderId })
+            });
+            const json = await resp.json();
+            document.getElementById('spinner').style.display = 'none';
+            var iconEl = document.getElementById('statusIcon');
+            iconEl.style.display = 'flex';
+            if (json.success) {
+              document.getElementById('title').innerText = 'Recharge Successful!';
+              document.getElementById('desc').innerText = 'Payment confirmed and recharge completed. Returning to FlamePay...';
+            } else {
+              iconEl.innerText = '!';
+              iconEl.classList.add('error');
+              document.getElementById('title').innerText = 'Payment Notice';
+              document.getElementById('desc').innerText = json.message || 'Returning to FlamePay...';
+            }
+          } catch (e) {
+            document.getElementById('title').innerText = 'Payment Received!';
+            document.getElementById('desc').innerText = 'Returning to FlamePay app...';
+          }
+          setTimeout(redirectToApp, 900);
+        }
+
+        window.onload = confirmAndReturn;
       </script>
     </body>
     </html>

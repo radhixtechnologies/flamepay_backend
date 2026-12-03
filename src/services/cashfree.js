@@ -99,7 +99,8 @@ class CashfreeService {
       order_meta: {
         // STRICTLY UPI ONLY as instructed by user
         payment_methods: 'upi',
-        return_url: returnUrl || `https://admin.flamepay.in/api/v1/payment/cashfree/return?order_id={order_id}`
+        return_url: returnUrl || `https://admin.flamepay.in/api/v1/payment/cashfree/return?order_id={order_id}`,
+        notify_url: 'https://admin.flamepay.in/api/v1/payment/cashfree/webhook'
       },
       order_note: orderNote || `FlamePay Recharge Payment`
     };
