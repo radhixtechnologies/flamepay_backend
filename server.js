@@ -8,6 +8,7 @@ const fs = require('fs');
 
 const apiRoutes = require('./src/routes/api');
 const adminRoutes = require('./src/routes/admin');
+const db = require('./src/data/db');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -24,6 +25,16 @@ app.use(morgan('dev'));
 
 // Trust reverse proxy headers (X-Forwarded-Host)
 app.set('trust proxy', true);
+
+// Auto-persist any mutating API/Admin operation to Hostinger MySQL
+app.use('/api/v1', (req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.on('finish', () => {
+      if (typeof db.scheduleSync === 'function') db.scheduleSync();
+    });
+  }
+  next();
+});
 
 // Serve static assets directly (images, css, js, fonts)
 app.use(express.static(path.join(__dirname, 'public'), { index: false }));
@@ -96,6 +107,8 @@ app.get('/health', (req, res) => {
     status: 'online',
     app: 'FlamePay Backend & Official Platform',
     version: '1.0.0',
+    mysqlConnected: Boolean(db.mysqlReady),
+    usersCount: (db.users || []).length,
     landingUrl: 'https://flamepay.in/',
     adminPanelUrl: 'https://admin.flamepay.in/',
     apiDocumentation: '/api/v1',
@@ -120,14 +133,18 @@ process.on('uncaughtException', (err) => {
   console.error('[Uncaught Exception]:', err);
 });
 
-app.listen(PORT, HOST, () => {
-  console.log('==================================================');
-  console.log(`🔥 FlamePay Backend Server is RUNNING on ${HOST}:${PORT}`);
-  console.log(`🌐 Official Website: http://${HOST}:${PORT}/`);
-  console.log(`⚡ Admin Dashboard:  /admin or http://${HOST}:${PORT}/admin`);
-  console.log(`🚀 API Base URL:     /api/v1`);
-  console.log('==================================================');
-});
+(async () => {
+  await db.init();
+  app.listen(PORT, HOST, () => {
+    console.log('==================================================');
+    console.log(`🔥 FlamePay Backend Server is RUNNING on ${HOST}:${PORT}`);
+    console.log(`🗄️  MySQL Database:  ${db.mysqlReady ? 'CONNECTED (u775573091_flamepay)' : 'IN-MEMORY FALLBACK'}`);
+    console.log(`🌐 Official Website: http://${HOST}:${PORT}/`);
+    console.log(`⚡ Admin Dashboard:  /admin or http://${HOST}:${PORT}/admin`);
+    console.log(`🚀 API Base URL:     /api/v1`);
+    console.log('==================================================');
+  });
+})();
 
 module.exports = app;
 

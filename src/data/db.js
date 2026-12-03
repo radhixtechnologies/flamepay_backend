@@ -1,10 +1,12 @@
 const fs = require('fs');
 const path = require('path');
+const mysql = require('../services/mysql');
+const mysqlSync = require('../services/mysqlSync');
 
 const OFFERS_FILE = path.join(__dirname, 'offers.json');
 const CONTACTS_FILE = path.join(__dirname, 'contacts.json');
 
-// In-Memory Database with Persistent Offers & Comprehensive Seed Data for FlamePay Super-App
+// Persistent MySQL-Backed Database with In-Memory Cache for FlamePay Super-App
 class Database {
   constructor() {
     this.admin = {
@@ -648,6 +650,7 @@ class Database {
     } catch (e) {
       console.warn('[DB] Could not save offers.json:', e.message);
     }
+    mysqlSync.syncOffers(this.offers).catch(e => console.warn('[MySQL syncOffers]:', e.message));
   }
 
   saveContacts() {
@@ -656,11 +659,100 @@ class Database {
     } catch (e) {
       console.warn('[DB] Could not save contacts.json:', e.message);
     }
+    mysqlSync.syncTickets(this.supportTickets).catch(e => console.warn('[MySQL syncTickets]:', e.message));
+  }
+
+  async init() {
+    if (this._initialized) return;
+    try {
+      const ok = await mysql.ensureSchema();
+      if (ok) {
+        await mysqlSync.seedIfEmpty(this);
+        await mysqlSync.loadIntoDb(this);
+        this.mysqlReady = true;
+        console.log(`[DB] MySQL Ready — Loaded ${this.users.length} users, ${this.transactions.length} transactions.`);
+      }
+    } catch (err) {
+      console.error('[DB Init Error]:', err.message);
+    }
+    this._initialized = true;
+  }
+
+  async reloadFromMySql() {
+    const now = Date.now();
+    if (!this.mysqlReady || (this._lastReload && now - this._lastReload < 1500)) return;
+    this._lastReload = now;
+    try {
+      await mysqlSync.loadIntoDb(this);
+    } catch (err) {
+      console.warn('[DB reloadFromMySql]:', err.message);
+    }
+  }
+
+  async syncUser(user) {
+    if (!user || !user.id) return;
+    const idx = this.users.findIndex(u => u.id === user.id);
+    if (idx === -1) this.users.unshift(user);
+    else this.users[idx] = user;
+    if (this.mysqlReady) {
+      try {
+        await mysqlSync.upsertUser(user);
+      } catch (err) {
+        console.warn('[MySQL syncUser]:', err.message);
+      }
+    }
+  }
+
+  async findUserLive(idOrPhoneOrToken) {
+    const local = this.getUser(idOrPhoneOrToken);
+    if (this.mysqlReady) {
+      try {
+        const live = await mysqlSync.findUserLive(idOrPhoneOrToken);
+        if (live) {
+          const idx = this.users.findIndex(u => u.id === live.id);
+          if (idx === -1) this.users.unshift(live);
+          else this.users[idx] = { ...this.users[idx], ...live };
+          return this.users.find(u => u.id === live.id);
+        }
+      } catch (err) {
+        console.warn('[MySQL findUserLive]:', err.message);
+      }
+    }
+    return local;
+  }
+
+  async syncAll() {
+    if (!this.mysqlReady) return;
+    try {
+      await mysqlSync.syncAllToMySql(this);
+    } catch (err) {
+      console.warn('[MySQL syncAll]:', err.message);
+    }
+  }
+
+  scheduleSync() {
+    if (!this.mysqlReady) return;
+    if (this._syncTimer) clearTimeout(this._syncTimer);
+    this._syncTimer = setTimeout(() => {
+      this.syncAll();
+    }, 250);
   }
 
   getUser(idOrPhone) {
     if (!idOrPhone) return null;
-    return this.users.find(u => u.id === idOrPhone || u.phone.includes(idOrPhone) || idOrPhone.includes(u.phone.replace(/[^0-9]/g, '')));
+    const raw = String(idOrPhone).trim();
+    if (!raw) return null;
+    const rawDigits = raw.replace(/\D/g, '');
+    const target10 = rawDigits.length >= 10 ? rawDigits.slice(-10) : '';
+
+    return this.users.find(u => {
+      if (u.id === raw) return true;
+      if (u.token && u.token === raw) return true;
+      if (!target10) return false;
+      const uDigits = String(u.phone || '').replace(/\D/g, '');
+      const u10 = uDigits.length >= 10 ? uDigits.slice(-10) : '';
+      return Boolean(u10 && u10 === target10);
+    }) || null;
   }
 }
 

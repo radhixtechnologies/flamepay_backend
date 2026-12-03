@@ -3,6 +3,14 @@ const router = express.Router();
 const db = require('../data/db');
 const cyrus = require('../services/cyrus');
 
+// Ensure Admin reads always reflect latest MySQL state across workers / phpMyAdmin edits
+router.use(async (req, res, next) => {
+  if (req.method === 'GET' && typeof db.reloadFromMySql === 'function') {
+    await db.reloadFromMySql();
+  }
+  next();
+});
+
 // Admin Auth
 router.post('/login', (req, res) => {
   const { username, password } = req.body;

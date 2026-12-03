@@ -6,14 +6,69 @@
  */
 
 const crypto = require('crypto');
+const mysql = require('./mysql');
 
 const FAST2SMS_URL = 'https://www.fast2sms.com/dev/bulkV2';
 const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
 const RESEND_COOLDOWN_MS = 30 * 1000; // 30 seconds
 const MAX_VERIFY_ATTEMPTS = 5;
 
-// In-memory store: clean10DigitPhone -> { otp, expiresAt, sentAt, attempts }
+// In-memory fallback store: clean10DigitPhone -> { otp, expiresAt, sentAt, attempts }
 const otpStore = new Map();
+
+async function getOtpEntry(cleanPhone) {
+  try {
+    if (mysql.getPool()) {
+      const rows = await mysql.query(`SELECT * FROM otp_verifications WHERE phone = ? LIMIT 1`, [cleanPhone]);
+      if (Array.isArray(rows) && rows.length > 0) {
+        const r = rows[0];
+        return {
+          otp: String(r.otp),
+          expiresAt: Number(r.expires_at),
+          sentAt: Number(r.sent_at),
+          attempts: Number(r.attempts || 0)
+        };
+      }
+      return null;
+    }
+  } catch (_) {}
+  return otpStore.get(cleanPhone) || null;
+}
+
+async function saveOtpEntry(cleanPhone, entry, requestId = '') {
+  otpStore.set(cleanPhone, entry);
+  try {
+    if (mysql.getPool()) {
+      await mysql.query(
+        `INSERT INTO otp_verifications (phone, otp, expires_at, sent_at, attempts, request_id)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           otp = VALUES(otp), expires_at = VALUES(expires_at), sent_at = VALUES(sent_at),
+           attempts = VALUES(attempts), request_id = VALUES(request_id)`,
+        [cleanPhone, entry.otp, entry.expiresAt, entry.sentAt, entry.attempts, requestId || '']
+      );
+    }
+  } catch (_) {}
+}
+
+async function incrementOtpAttempts(cleanPhone, attempts) {
+  const mem = otpStore.get(cleanPhone);
+  if (mem) mem.attempts = attempts;
+  try {
+    if (mysql.getPool()) {
+      await mysql.query(`UPDATE otp_verifications SET attempts = ? WHERE phone = ?`, [attempts, cleanPhone]);
+    }
+  } catch (_) {}
+}
+
+async function deleteOtpEntry(cleanPhone) {
+  otpStore.delete(cleanPhone);
+  try {
+    if (mysql.getPool()) {
+      await mysql.query(`DELETE FROM otp_verifications WHERE phone = ?`, [cleanPhone]);
+    }
+  } catch (_) {}
+}
 
 function getConfig() {
   const defaultApiKey = Buffer.from(
@@ -61,7 +116,7 @@ async function sendOtp(phone) {
     };
   }
 
-  const existing = otpStore.get(cleanPhone);
+  const existing = await getOtpEntry(cleanPhone);
   const now = Date.now();
   if (existing && now - existing.sentAt < RESEND_COOLDOWN_MS) {
     const waitSec = Math.ceil((RESEND_COOLDOWN_MS - (now - existing.sentAt)) / 1000);
@@ -111,12 +166,16 @@ async function sendOtp(phone) {
       };
     }
 
-    otpStore.set(cleanPhone, {
-      otp,
-      expiresAt: now + OTP_EXPIRY_MS,
-      sentAt: now,
-      attempts: 0
-    });
+    await saveOtpEntry(
+      cleanPhone,
+      {
+        otp,
+        expiresAt: now + OTP_EXPIRY_MS,
+        sentAt: now,
+        attempts: 0
+      },
+      data.request_id || ''
+    );
 
     return {
       success: true,
@@ -135,9 +194,9 @@ async function sendOtp(phone) {
 }
 
 /**
- * Strictly verify 6-digit OTP against stored session
+ * Strictly verify 6-digit OTP against stored session (MySQL + Memory)
  */
-function verifyOtp(phone, inputOtp) {
+async function verifyOtp(phone, inputOtp) {
   const cleanPhone = normalizePhone(phone);
   if (!cleanPhone) {
     return {
@@ -156,7 +215,7 @@ function verifyOtp(phone, inputOtp) {
     };
   }
 
-  const entry = otpStore.get(cleanPhone);
+  const entry = await getOtpEntry(cleanPhone);
   if (!entry) {
     return {
       success: false,
@@ -166,7 +225,7 @@ function verifyOtp(phone, inputOtp) {
   }
 
   if (Date.now() > entry.expiresAt) {
-    otpStore.delete(cleanPhone);
+    await deleteOtpEntry(cleanPhone);
     return {
       success: false,
       statusCode: 400,
@@ -175,7 +234,7 @@ function verifyOtp(phone, inputOtp) {
   }
 
   if (entry.attempts >= MAX_VERIFY_ATTEMPTS) {
-    otpStore.delete(cleanPhone);
+    await deleteOtpEntry(cleanPhone);
     return {
       success: false,
       statusCode: 429,
@@ -184,8 +243,9 @@ function verifyOtp(phone, inputOtp) {
   }
 
   if (entry.otp !== cleanOtp) {
-    entry.attempts += 1;
-    const remaining = MAX_VERIFY_ATTEMPTS - entry.attempts;
+    const nextAttempts = entry.attempts + 1;
+    await incrementOtpAttempts(cleanPhone, nextAttempts);
+    const remaining = MAX_VERIFY_ATTEMPTS - nextAttempts;
     return {
       success: false,
       statusCode: 400,
@@ -196,7 +256,7 @@ function verifyOtp(phone, inputOtp) {
   }
 
   // Single-use OTP: delete immediately upon verification
-  otpStore.delete(cleanPhone);
+  await deleteOtpEntry(cleanPhone);
   return {
     success: true,
     phone: cleanPhone

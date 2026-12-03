@@ -9,6 +9,14 @@ const cheapkart = require('../services/cheapkart');
 const cashfree = require('../services/cashfree');
 const fast2sms = require('../services/fast2sms');
 
+// Keep in-memory cache fresh with MySQL across multi-worker / phpMyAdmin updates
+router.use(async (req, res, next) => {
+  if (req.method === 'GET' && typeof db.reloadFromMySql === 'function') {
+    await db.reloadFromMySql();
+  }
+  next();
+});
+
 // Helper wrapper
 const success = (res, data = {}, message = 'Success') => res.json({ success: true, message, data });
 const fail = (res, message = 'Error', code = 400) => res.status(code).json({ success: false, message });
@@ -123,23 +131,24 @@ router.post('/auth/send-otp', async (req, res) => {
   }, `OTP sent successfully to +91 ${result.phone}`);
 });
 
-router.post('/auth/verify-otp', (req, res) => {
+router.post('/auth/verify-otp', async (req, res) => {
   const { phone, otp } = req.body;
   if (!phone) return fail(res, 'Phone number is required.', 400);
   if (!otp) return fail(res, 'OTP is required.', 400);
 
-  const verification = fast2sms.verifyOtp(phone, otp);
+  const verification = await fast2sms.verifyOtp(phone, otp);
   if (!verification.success) {
     return fail(res, verification.error || 'Invalid or expired OTP.', verification.statusCode || 400);
   }
 
   const cleanPhone = verification.phone;
-  let user = db.getUser(cleanPhone);
+  let user = await db.findUserLive(cleanPhone);
   let isNewUser = false;
+
   if (!user) {
     isNewUser = true;
     user = {
-      id: 'FP_USER_' + Date.now().toString().slice(-4),
+      id: 'FP_USER_' + Date.now().toString().slice(-6),
       name: 'New FlamePay User',
       phone: '+91 ' + cleanPhone,
       email: '',
@@ -154,13 +163,23 @@ router.post('/auth/verify-otp', (req, res) => {
       createdAt: new Date().toISOString(),
       status: 'active'
     };
-    db.users.push(user);
+    db.users.unshift(user);
+  } else {
+    // Existing user only needs registration if profile hasn't been completed yet
+    const hasCompletedProfile = Boolean(
+      user.name &&
+      user.name.trim() !== '' &&
+      user.name !== 'New FlamePay User' &&
+      user.name !== 'FlamePay User'
+    );
+    isNewUser = !hasCompletedProfile;
   }
 
   const token = `jwt_flamepay_token_${user.id}_${Date.now()}`;
   const refreshToken = `jwt_flamepay_refresh_${user.id}_${Date.now()}`;
   user.token = token;
   db.currentUser = user;
+  await db.syncUser(user);
 
   success(res, {
     token,
@@ -170,15 +189,23 @@ router.post('/auth/verify-otp', (req, res) => {
   }, 'OTP verified successfully');
 });
 
-router.post('/auth/register', (req, res) => {
+router.post('/auth/register', async (req, res) => {
   const { name, email, phone } = req.body;
-  let user = db.getUser(phone);
+  const auth = req.headers.authorization || '';
+  const bearerToken = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const hPhone = req.headers['x-user-phone'] || '';
+  const rawPhone = phone || hPhone || '';
+  const digits = String(rawPhone).replace(/\D/g, '');
+  const clean10 = digits.length >= 10 ? digits.slice(-10) : '';
+  const formattedPhone = clean10 ? `+91 ${clean10}` : '';
+
+  let user = await db.findUserLive(clean10 || bearerToken || req.headers['x-user-id']);
   if (!user) {
     user = {
-      id: 'FP_USER_' + Date.now().toString().slice(-4),
-      name: name || 'FlamePay User',
-      phone: phone ? (phone.startsWith('+91') ? phone : '+91 ' + phone) : '',
-      email: email || '',
+      id: 'FP_USER_' + Date.now().toString().slice(-6),
+      name: (name || '').trim() || 'FlamePay User',
+      phone: formattedPhone,
+      email: (email || '').trim(),
       isVip: false,
       kycStatus: 'pending',
       walletBalance: 0.0,
@@ -190,17 +217,18 @@ router.post('/auth/register', (req, res) => {
       createdAt: new Date().toISOString(),
       status: 'active'
     };
-    db.users.push(user);
+    db.users.unshift(user);
   } else {
-    if (name) user.name = name;
-    if (email) user.email = email;
-    if (phone) user.phone = phone.startsWith('+91') ? phone : '+91 ' + phone;
+    if (name && String(name).trim()) user.name = String(name).trim();
+    if (email && String(email).trim()) user.email = String(email).trim();
+    if (formattedPhone) user.phone = formattedPhone;
   }
 
   const token = `jwt_flamepay_token_${user.id}_${Date.now()}`;
   const refreshToken = `jwt_flamepay_refresh_${user.id}_${Date.now()}`;
   user.token = token;
   db.currentUser = user;
+  await db.syncUser(user);
 
   success(res, {
     token,
