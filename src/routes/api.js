@@ -1371,7 +1371,7 @@ const DEFAULT_LOAN_OFFER = {
   id: 'flame_instant_loan',
   title: 'Instant Pre-Approved Personal Loan',
   min_amount: 10000.0,
-  max_amount: 500000.0,
+  max_amount: 10000000.0,
   annual_interest_rate: 10.49,
   min_tenure_months: 3,
   max_tenure_months: 36,
