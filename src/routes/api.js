@@ -1113,22 +1113,47 @@ const BILLER_CATALOG = {
   bharat_gas: { name: 'Bharat Gas (BPCL)', category: 'gas_cylinder', defaultAmount: 903, cyrusOp: 'BHARATGAS' },
   hp_gas: { name: 'HP Gas (HPCL)', category: 'gas_cylinder', defaultAmount: 903, cyrusOp: 'HPGAS' },
 
-  // --- FASTag Banks (Cyrus Recharge & BBPS) ---
-  idfc_fastag: { name: 'IDFC First Bank FASTag', shortName: 'IDFC First Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IDFCFAST' },
-  icici_fastag: { name: 'ICICI Bank FASTag', shortName: 'ICICI Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'ICICIFAST' },
-  hdfc_fastag: { name: 'HDFC Bank FASTag', shortName: 'HDFC Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'HDFCFAST' },
-  bajaj_fastag: { name: 'Bajaj Pay FASTag', shortName: 'Bajaj Pay', category: 'fastag', defaultAmount: 500, cyrusOp: 'BAJAJFAST' },
-  sbi_fastag: { name: 'SBI - State Bank of India FASTag', shortName: 'SBI - State Bank of India', category: 'fastag', defaultAmount: 500, cyrusOp: 'SBIFAST' },
-  airtel_fastag: { name: 'Airtel Payments Bank FASTag', shortName: 'Airtel Payments Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'AIRTELFAST' },
-  axis_fastag: { name: 'Axis Bank FASTag', shortName: 'Axis Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'AXISFAST' },
-  kotak_fastag: { name: 'Kotak Mahindra Bank FASTag', shortName: 'Kotak Mahindra Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'KOTAKFAST' },
-  indusind_fastag: { name: 'IndusInd Bank FASTag', shortName: 'IndusInd Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'INDUSFAST' },
-  paytm_fastag: { name: 'Paytm Payments Bank FASTag', shortName: 'Paytm Payments Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'PAYTMFAST' },
-  nhai_fastag: { name: 'IHMCL / NHAI FASTag', shortName: 'IHMCL / NHAI', category: 'fastag', defaultAmount: 500, cyrusOp: 'NHAIFAST' }
+  // --- FASTag Banks (Exact Cyrus GetOperator.aspx ServiceTypeName: "Fastag Recharge") ---
+  idfc_fastag: { name: 'IDFC FIRST Bank - FasTag', shortName: 'IDFC First Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IFB-F' },
+  icici_fastag: { name: 'ICICI Bank Fastag', shortName: 'ICICI Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'ICICIFT' },
+  hdfc_fastag: { name: 'HDFC Bank - Fastag', shortName: 'HDFC Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'HB-F' },
+  airtel_fastag: { name: 'Airtel Payments Bank NETC FASTag', shortName: 'Airtel Payments Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'APBFT' },
+  axis_fastag: { name: 'Axis Bank FASTag', shortName: 'Axis Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11004' },
+  kotak_fastag: { name: 'Kotak Mahindra Bank - Fastag', shortName: 'Kotak Mahindra Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'KMB-F' },
+  indusind_fastag: { name: 'IndusInd Bank FASTag', shortName: 'IndusInd Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'INDUSFT' },
+  paytm_fastag: { name: 'Paytm Payments Bank FASTag', shortName: 'Paytm Payments Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'PAYTMFT' },
+  ihmcl_fastag: { name: 'Indian Highways Management Company', shortName: 'IHMCL / NHAI', category: 'fastag', defaultAmount: 500, cyrusOp: 'AFT' },
+  bob_fastag: { name: 'Bank of Baroda - Fastag', shortName: 'Bank of Baroda', category: 'fastag', defaultAmount: 500, cyrusOp: 'BOBFSTG' },
+  equitas_fastag: { name: 'Equitas FASTag Recharge', shortName: 'Equitas Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'EFR' },
+  federal_fastag: { name: 'Federal Bank - FASTag', shortName: 'Federal Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11007' },
+  idbi_fastag: { name: 'IDBI Bank Fastag', shortName: 'IDBI Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11002' },
+  iob_fastag: { name: 'IOB Fastag', shortName: 'IOB Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IOBFT' },
+  uco_fastag: { name: 'UCO Bank Fastag', shortName: 'UCO Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'UCOBFT' },
+  karnataka_fastag: { name: 'Karnataka Bank Fastag', shortName: 'Karnataka Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND10937' },
+  jk_fastag: { name: 'Jammu and Kashmir Bank Fastag', shortName: 'J&K Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'JaKBF' }
 };
 
-// FASTag Banks list
-router.get('/fastag/banks', (req, res) => {
+// Live FASTag Banks from Cyrus GetOperator.aspx (fallback to BILLER_CATALOG)
+router.get('/fastag/banks', async (req, res) => {
+  try {
+    const opResp = await cyrus.getOperators();
+    const groups = Array.isArray(opResp) ? opResp[0]?.data : opResp?.data;
+    if (Array.isArray(groups)) {
+      const ftGroup = groups.find(g => String(g?.ServiceTypeName || '').toLowerCase().includes('fastag'));
+      if (ftGroup && Array.isArray(ftGroup.data) && ftGroup.data.length > 0) {
+        const liveBanks = ftGroup.data.map(item => ({
+          id: item.OperatorCode,
+          name: item.OperatorName,
+          shortName: item.OperatorName,
+          cyrusOp: item.OperatorCode
+        }));
+        return success(res, liveBanks, 'Live Cyrus FASTag banks retrieved');
+      }
+    }
+  } catch (err) {
+    console.warn('[FASTag Banks Cyrus GetOperator Fallback]:', err.message);
+  }
+
   const banks = Object.entries(BILLER_CATALOG)
     .filter(([, b]) => b.category === 'fastag')
     .map(([id, b]) => ({
@@ -1148,8 +1173,8 @@ router.post('/fastag/fetch', async (req, res) => {
     return fail(res, 'Please enter a valid Vehicle Registration Number (e.g. DL1RTC3277)', 400);
   }
 
-  const catalogEntry = BILLER_CATALOG[bankId] || BILLER_CATALOG.airtel_fastag;
-  const opCode = operator || catalogEntry.cyrusOp || 'AIRTELFAST';
+  const catalogEntry = BILLER_CATALOG[bankId] || Object.values(BILLER_CATALOG).find(b => b.cyrusOp === operator || b.cyrusOp === bankId) || BILLER_CATALOG.airtel_fastag;
+  const opCode = operator || catalogEntry.cyrusOp || 'APBFT';
   const bankName = catalogEntry.shortName || catalogEntry.name || 'FASTag Bank';
 
   let cyrusData = null;
@@ -1190,6 +1215,7 @@ router.post('/fastag/recharge', async (req, res) => {
     vehicleNumber,
     bankId,
     bankName,
+    operator,
     amount,
     paymentMode = 'FlamePay Wallet'
   } = req.body;
@@ -1217,8 +1243,8 @@ router.post('/fastag/recharge', async (req, res) => {
     user.walletBalance = Number((Number(user.walletBalance || 0) - numAmount).toFixed(2));
   }
 
-  const catalogEntry = BILLER_CATALOG[bankId] || {};
-  const opCode = catalogEntry.cyrusOp || 'AIRTELFAST';
+  const catalogEntry = BILLER_CATALOG[bankId] || Object.values(BILLER_CATALOG).find(b => b.cyrusOp === operator || b.cyrusOp === bankId) || {};
+  const opCode = operator || catalogEntry.cyrusOp || 'APBFT';
   const resolvedBank = bankName || catalogEntry.shortName || catalogEntry.name || 'FASTag Bank';
   const txnId = 'FPFT' + Date.now();
 
