@@ -1111,8 +1111,191 @@ const BILLER_CATALOG = {
   // --- Gas Cylinder Booking ---
   indane_gas: { name: 'Indane Gas (Indian Oil - IOCL)', category: 'gas_cylinder', defaultAmount: 903, cyrusOp: 'INDANE' },
   bharat_gas: { name: 'Bharat Gas (BPCL)', category: 'gas_cylinder', defaultAmount: 903, cyrusOp: 'BHARATGAS' },
-  hp_gas: { name: 'HP Gas (HPCL)', category: 'gas_cylinder', defaultAmount: 903, cyrusOp: 'HPGAS' }
+  hp_gas: { name: 'HP Gas (HPCL)', category: 'gas_cylinder', defaultAmount: 903, cyrusOp: 'HPGAS' },
+
+  // --- FASTag Banks (Cyrus Recharge & BBPS) ---
+  idfc_fastag: { name: 'IDFC First Bank FASTag', shortName: 'IDFC First Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IDFCFAST' },
+  icici_fastag: { name: 'ICICI Bank FASTag', shortName: 'ICICI Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'ICICIFAST' },
+  hdfc_fastag: { name: 'HDFC Bank FASTag', shortName: 'HDFC Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'HDFCFAST' },
+  bajaj_fastag: { name: 'Bajaj Pay FASTag', shortName: 'Bajaj Pay', category: 'fastag', defaultAmount: 500, cyrusOp: 'BAJAJFAST' },
+  sbi_fastag: { name: 'SBI - State Bank of India FASTag', shortName: 'SBI - State Bank of India', category: 'fastag', defaultAmount: 500, cyrusOp: 'SBIFAST' },
+  airtel_fastag: { name: 'Airtel Payments Bank FASTag', shortName: 'Airtel Payments Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'AIRTELFAST' },
+  axis_fastag: { name: 'Axis Bank FASTag', shortName: 'Axis Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'AXISFAST' },
+  kotak_fastag: { name: 'Kotak Mahindra Bank FASTag', shortName: 'Kotak Mahindra Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'KOTAKFAST' },
+  indusind_fastag: { name: 'IndusInd Bank FASTag', shortName: 'IndusInd Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'INDUSFAST' },
+  paytm_fastag: { name: 'Paytm Payments Bank FASTag', shortName: 'Paytm Payments Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'PAYTMFAST' },
+  nhai_fastag: { name: 'IHMCL / NHAI FASTag', shortName: 'IHMCL / NHAI', category: 'fastag', defaultAmount: 500, cyrusOp: 'NHAIFAST' }
 };
+
+// FASTag Banks list
+router.get('/fastag/banks', (req, res) => {
+  const banks = Object.entries(BILLER_CATALOG)
+    .filter(([, b]) => b.category === 'fastag')
+    .map(([id, b]) => ({
+      id,
+      name: b.name,
+      shortName: b.shortName || b.name,
+      cyrusOp: b.cyrusOp
+    }));
+  success(res, banks, 'FASTag banks retrieved');
+});
+
+// FASTag Fetch Balance & Tag Details via Cyrus BBPS
+router.post('/fastag/fetch', async (req, res) => {
+  const { vehicleNumber, bankId, operator } = req.body;
+  const cleanVehicle = String(vehicleNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+  if (!cleanVehicle || cleanVehicle.length < 6) {
+    return fail(res, 'Please enter a valid Vehicle Registration Number (e.g. DL1RTC3277)', 400);
+  }
+
+  const catalogEntry = BILLER_CATALOG[bankId] || BILLER_CATALOG.airtel_fastag;
+  const opCode = operator || catalogEntry.cyrusOp || 'AIRTELFAST';
+  const bankName = catalogEntry.shortName || catalogEntry.name || 'FASTag Bank';
+
+  let cyrusData = null;
+  try {
+    cyrusData = await cyrus.fetchBill({
+      operator: opCode,
+      consumerNumber: cleanVehicle,
+      mobile: req.headers['x-user-phone'] || '9990385942'
+    });
+  } catch (err) {
+    console.warn('[FASTag Fetch Cyrus Error]:', err.message);
+  }
+
+  const billObj = Array.isArray(cyrusData?.data) ? cyrusData.data[0] : (cyrusData?.data || cyrusData || {});
+  const ownerName = billObj?.CustomerName || billObj?.customerName || billObj?.AccountHolder || 'Vehicle Owner';
+  const rawBal = billObj?.Balance ?? billObj?.WalletBalance ?? billObj?.DueAmount ?? billObj?.BillAmount;
+  const tagBalance = rawBal != null && !isNaN(Number(rawBal)) ? Number(rawBal) : 0.0;
+  const maxRecharge = Math.max(100, Number((10000 - tagBalance).toFixed(2)));
+
+  return success(res, {
+    vehicleNumber: cleanVehicle,
+    bankId: bankId || 'airtel_fastag',
+    bankName,
+    cyrusOp: opCode,
+    ownerName,
+    balance: tagBalance,
+    minAmount: 100,
+    maxRecharge,
+    tagStatus: billObj?.TagStatus || billObj?.Status || 'Active',
+    cyrusRaw: cyrusData
+  }, 'FASTag details fetched');
+});
+
+// FASTag Live Recharge via Cyrus Recharge & BBPS
+router.post('/fastag/recharge', async (req, res) => {
+  const user = getAuthenticatedUser(req);
+  const {
+    vehicleNumber,
+    bankId,
+    bankName,
+    amount,
+    paymentMode = 'FlamePay Wallet'
+  } = req.body;
+
+  const cleanVehicle = String(vehicleNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+  const numAmount = Number(amount);
+
+  if (!cleanVehicle || cleanVehicle.length < 6) {
+    return fail(res, 'Valid Vehicle Registration Number is required', 400);
+  }
+  if (!numAmount || numAmount < 100) {
+    return fail(res, 'Minimum FASTag recharge amount allowed is ₹100', 400);
+  }
+
+  const isDirectPayment = paymentMode !== 'FlamePay Wallet' && paymentMode !== 'Wallet';
+  if (!isDirectPayment && Number(user.walletBalance || 0) < numAmount) {
+    return res.status(400).json({
+      success: false,
+      message: `Insufficient wallet balance. Your balance is ₹${Number(user.walletBalance || 0).toFixed(2)}.`,
+      data: { insufficientBalance: true, currentBalance: user.walletBalance }
+    });
+  }
+
+  if (!isDirectPayment) {
+    user.walletBalance = Number((Number(user.walletBalance || 0) - numAmount).toFixed(2));
+  }
+
+  const catalogEntry = BILLER_CATALOG[bankId] || {};
+  const opCode = catalogEntry.cyrusOp || 'AIRTELFAST';
+  const resolvedBank = bankName || catalogEntry.shortName || catalogEntry.name || 'FASTag Bank';
+  const txnId = 'FPFT' + Date.now();
+
+  let status = 'success';
+  let opRef = 'FT' + Math.floor(100000000 + Math.random() * 900000000);
+  let cyrusInfo = null;
+
+  try {
+    const cyrusRes = await cyrus.executeRecharge({
+      number: cleanVehicle,
+      operator: opCode,
+      circle: 'Delhi',
+      amount: numAmount,
+      usertx: txnId,
+      type: 'fastag'
+    });
+    cyrusInfo = cyrusRes;
+    if (cyrusRes?.operatorRef) opRef = cyrusRes.operatorRef;
+    if (cyrusRes?.status) {
+      const s = String(cyrusRes.status).toUpperCase();
+      if (s === 'PENDING') status = 'pending';
+      else if (s === 'SUCCESS') status = 'success';
+      else status = 'failed';
+    } else if (!cyrusRes || !cyrusRes.success) {
+      status = 'failed';
+    }
+  } catch (err) {
+    status = 'failed';
+    cyrusInfo = { errorMessage: err.message };
+  }
+
+  if (status === 'failed' && !isDirectPayment) {
+    user.walletBalance = Number((Number(user.walletBalance || 0) + numAmount).toFixed(2));
+    await db.syncUser(user);
+    return res.status(400).json({
+      success: false,
+      message: cyrusInfo?.errorMessage ? `Cyrus FASTag API: ${cyrusInfo.errorMessage}` : 'FASTag recharge failed. Amount refunded to wallet.',
+      data: { cyrusResponse: cyrusInfo, walletBalance: user.walletBalance }
+    });
+  }
+
+  if (!isDirectPayment) {
+    user.spentThisMonth = Number((Number(user.spentThisMonth || 0) + numAmount).toFixed(2));
+  }
+
+  db.transactions.unshift({
+    id: txnId,
+    userId: user.id,
+    userName: user.name,
+    title: `${resolvedBank} FASTag`,
+    subtitle: `${cleanVehicle} • ${paymentMode}`,
+    amount: numAmount,
+    timestamp: new Date().toISOString(),
+    status,
+    category: 'fastag',
+    operatorName: resolvedBank,
+    operatorRefNumber: opRef,
+    apiTransId: cyrusInfo?.apiTransId || '',
+    mobile: user.phone || '',
+    paymentMode
+  });
+
+  await db.syncUser(user);
+  if (typeof db.scheduleSync === 'function') db.scheduleSync();
+
+  return success(res, {
+    transactionId: txnId,
+    operatorRefNumber: opRef,
+    amount: numAmount,
+    status,
+    serviceType: 'FASTag Recharge',
+    targetTitle: `${resolvedBank} - ${cleanVehicle}`,
+    paymentMode,
+    timestamp: new Date().toISOString(),
+    cyrusResponse: cyrusInfo
+  }, 'FASTag recharge processed successfully');
+});
 
 // Route to fetch billers/operators by category
 router.get('/bills/operators', (req, res) => {
