@@ -2836,30 +2836,40 @@ async function processPaidCashfreeOrder({
   operatorFallback = '',
   circleFallback = '',
   amountFallback = 0,
-  serviceTypeFallback = ''
+  serviceTypeFallback = '',
+  purposeFallback = ''
 }) {
-  if (processedCashfreeOrders.has(orderId)) {
+  const existingTxn = db.transactions.find(t => t.cfOrderId === orderId || t.id.includes(orderId));
+  if (processedCashfreeOrders.has(orderId) || existingTxn) {
     const cached = cashfreeOrderResults.get(orderId);
     if (cached) return { ...cached, alreadyProcessed: true };
 
-    const existingTxn = db.transactions.find(t => t.cfOrderId === orderId || t.id.includes(orderId));
     if (existingTxn) {
+      const existingUser = existingTxn.userId ? db.getUser(existingTxn.userId) : null;
       return {
         ok: true,
         alreadyProcessed: true,
         httpStatus: 200,
         message: 'Order already processed successfully.',
-        data: {
-          transactionId: existingTxn.id,
-          operatorRefNumber: existingTxn.operatorRefNumber || '',
-          apiTransId: existingTxn.apiTransId || '',
-          amount: existingTxn.amount,
-          timestamp: existingTxn.timestamp,
-          status: existingTxn.status,
-          serviceType: existingTxn.category === 'dth' ? 'DTH Recharge' : 'Mobile Recharge',
-          targetTitle: `${existingTxn.operatorName || 'Recharge'} - ${existingTxn.mobile || ''}`,
-          paymentMode: existingTxn.paymentMode || 'Cashfree UPI'
-        }
+        data: existingTxn.category === 'wallet_topup'
+          ? {
+              newBalance: existingUser ? existingUser.walletBalance : undefined,
+              transactionId: existingTxn.id,
+              amount: existingTxn.amount,
+              status: existingTxn.status,
+              paymentMode: existingTxn.paymentMode || 'Cashfree UPI'
+            }
+          : {
+              transactionId: existingTxn.id,
+              operatorRefNumber: existingTxn.operatorRefNumber || '',
+              apiTransId: existingTxn.apiTransId || '',
+              amount: existingTxn.amount,
+              timestamp: existingTxn.timestamp,
+              status: existingTxn.status,
+              serviceType: existingTxn.category === 'dth' ? 'DTH Recharge' : 'Mobile Recharge',
+              targetTitle: `${existingTxn.operatorName || 'Recharge'} - ${existingTxn.mobile || ''}`,
+              paymentMode: existingTxn.paymentMode || 'Cashfree UPI'
+            }
       };
     }
   }
@@ -2897,35 +2907,61 @@ async function processPaidCashfreeOrder({
       };
     }
 
-    // Lock order permanently as processed before hitting Cyrus
+    // Lock order permanently as processed before crediting/executing
     processedCashfreeOrders.add(orderId);
 
-    if (orderCtx.purpose === 'wallet_topup') {
-      user.walletBalance = (user.walletBalance || 0) + numAmount;
+    const isWalletTopup =
+      orderCtx.purpose === 'wallet_topup' ||
+      purposeFallback === 'wallet_topup' ||
+      String(orderId).startsWith('FP_WT_');
+
+    if (isWalletTopup) {
+      const topupAmount = Number(orderStatus.orderAmount || numAmount || 0);
+      user.walletBalance = Number(((user.walletBalance || 0) + topupAmount).toFixed(2));
       const txnId = 'FPWT' + Date.now();
+      const nowIso = new Date().toISOString();
       const topupTxn = {
         id: txnId,
         userId: user.id,
         userName: user.name,
-        title: 'Wallet Top-up via UPI',
-        subtitle: `Added ₹${numAmount} • Cashfree UPI`,
-        amount: numAmount,
-        timestamp: new Date().toISOString(),
+        title: 'Wallet Top-up via Cashfree UPI',
+        subtitle: `Added ₹${topupAmount} • Cashfree (${orderId})`,
+        amount: topupAmount,
+        timestamp: nowIso,
         status: 'success',
         category: 'wallet_topup',
+        mobile: user.phone || targetMobile || '',
         paymentMode: 'Cashfree UPI',
         cfOrderId: orderId
       };
       db.transactions.unshift(topupTxn);
+      db.topupRequests.unshift({
+        id: txnId,
+        userId: user.id,
+        userName: user.name || 'FlamePay User',
+        userPhone: user.phone || targetMobile || '',
+        amount: topupAmount,
+        utrNumber: orderId,
+        paymentMethod: 'Cashfree UPI',
+        bankingName: 'Cashfree Payment Gateway',
+        status: 'approved',
+        adminNotes: 'Auto-verified & credited via Cashfree Payment Gateway',
+        createdAt: nowIso,
+        reviewedAt: nowIso
+      });
+      await db.syncUser(user);
+      if (typeof db.scheduleSync === 'function') db.scheduleSync();
+
       const outcome = {
         ok: true,
         httpStatus: 200,
-        message: `₹${numAmount} added to wallet successfully via Cashfree UPI!`,
+        message: `₹${topupAmount} added to wallet successfully via Cashfree UPI!`,
         data: {
           newBalance: user.walletBalance,
           transactionId: txnId,
-          amount: numAmount,
-          status: 'success'
+          amount: topupAmount,
+          status: 'success',
+          paymentMode: 'Cashfree UPI'
         }
       };
       cashfreeOrderResults.set(orderId, outcome);
@@ -3058,7 +3094,9 @@ router.post('/payment/cashfree/create-order', async (req, res) => {
     return fail(res, 'Payment amount must be greater than zero.', 400);
   }
 
-  const orderId = `FP_CF_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+  const isWalletTopup = purpose === 'wallet_topup';
+  const orderPrefix = isWalletTopup ? 'FP_WT_' : 'FP_CF_';
+  const orderId = `${orderPrefix}${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
 
   try {
     const cfOrder = await cashfree.createOrder({
@@ -3119,7 +3157,8 @@ router.post('/payment/cashfree/verify-and-recharge', async (req, res) => {
     operatorId,
     circle,
     amount,
-    serviceType
+    serviceType,
+    purpose
   } = req.body;
 
   if (!orderId) {
@@ -3134,7 +3173,8 @@ router.post('/payment/cashfree/verify-and-recharge', async (req, res) => {
       operatorFallback: operatorId || operator || '',
       circleFallback: circle || '',
       amountFallback: amount ? Number(amount) : 0,
-      serviceTypeFallback: serviceType || ''
+      serviceTypeFallback: serviceType || '',
+      purposeFallback: purpose || ''
     });
 
     if (!outcome.ok) {
@@ -3229,7 +3269,7 @@ router.get('/payment/cashfree/return', (req, res) => {
         <div class="spinner" id="spinner"></div>
         <div class="icon" id="statusIcon">✓</div>
         <h2 id="title">Confirming Payment...</h2>
-        <p id="desc">Order ID: <b>${safeOrderId || 'Checking'}</b><br>Verifying Cashfree UPI payment & activating your recharge...</p>
+        <p id="desc">Order ID: <b>${safeOrderId || 'Checking'}</b><br>${safeOrderId.startsWith('FP_WT_') ? 'Verifying Cashfree UPI payment & crediting your FlamePay Wallet...' : 'Verifying Cashfree UPI payment & activating your recharge...'}</p>
         <a class="btn" id="returnBtn" href="${androidIntentLink}">Return to FlamePay</a>
       </div>
       <script>
