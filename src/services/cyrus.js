@@ -461,7 +461,7 @@ const fetchCibilReport = async ({ name, mobile, pan, dob, gender, address, city,
 const buildInsuranceLaunchUrl = ({ outletId, referenceId }) => {
   const { memberId, pin } = getCredentials();
   const rawMerchantId = process.env.CYRUS_INSURANCE_MERCHANT_ID || process.env.CYRUS_MERCHANT_ID || memberId || 'AP178923';
-  const rawMerchantKey = process.env.CYRUS_INSURANCE_KEY || process.env.CYRUS_MERCHANT_KEY || pin || 'B7C651DDC5';
+  const rawMerchantKey = process.env.CYRUS_INSURANCE_KEY || '030BE01682';
 
   const b64MerchantId = Buffer.from(String(rawMerchantId).trim(), 'utf8').toString('base64');
   const b64MerchantKey = Buffer.from(String(rawMerchantKey).trim(), 'utf8').toString('base64');
