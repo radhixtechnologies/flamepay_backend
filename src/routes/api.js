@@ -919,12 +919,17 @@ router.post('/recharge/pay', async (req, res) => {
   };
 
   // Live Sync into Admin Dashboard Ledger
+  if (status === 'failed' && cyrusInfo?.errorMessage) {
+    newTxn.subtitle = `+91 ${targetMobile} • Failed: ${String(cyrusInfo.errorMessage).slice(0, 80)}`;
+  }
   db.transactions.unshift(newTxn);
 
   if (status === 'failed') {
     // Refund wallet balance so user doesn't lose money on failed recharge
-    user.walletBalance += numAmount;
-    user.spentThisMonth -= numAmount;
+    user.walletBalance = Number((Number(user.walletBalance || 0) + numAmount).toFixed(2));
+    user.spentThisMonth = Number(Math.max(0, Number(user.spentThisMonth || 0) - numAmount).toFixed(2));
+    await db.syncUser(user);
+    if (typeof db.scheduleSync === 'function') db.scheduleSync();
 
     return res.status(400).json({
       success: false,
@@ -937,6 +942,9 @@ router.post('/recharge/pay', async (req, res) => {
       }
     });
   }
+
+  await db.syncUser(user);
+  if (typeof db.scheduleSync === 'function') db.scheduleSync();
 
   success(res, {
     transactionId: txnId,
