@@ -420,7 +420,7 @@ const fetchCibilReport = async ({ name, mobile, pan, dob, gender, address, city,
 
   const payload = {
     merchantId: process.env.CYRUS_MERCHANT_ID || process.env.CYRUS_API_ID || memberId || 'AP178923',
-    merchantKey: process.env.CYRUS_MERCHANT_KEY || process.env.CYRUS_PASSWORD || pin || '73A4DB6556',
+    merchantKey: process.env.CYRUS_MERCHANT_KEY || 'B7C651DDC5',
     mobile: cleanMobile,
     name: cleanName,
     pan: cleanPan,
