@@ -2393,6 +2393,159 @@ const handleInsuranceApply = (req, res) => {
 router.post('/insurance/apply', handleInsuranceApply);
 router.post('/insurance/inquiry', handleInsuranceApply);
 
+// =========================================================================
+// CYRUS BUY INSURANCE PORTAL & CALLBACKS (Fetch Balance / Wallet Debit / Policy Data)
+// Docs: https://cyrusrecharge.in/api/Cyrus_Insurance.aspx
+// =========================================================================
+const handleCyrusInsuranceLaunch = (req, res) => {
+  const user = getAuthenticatedUser(req);
+  const outletId = String(req.query.outletId || req.body?.outletId || user.id || 'FP_USER_GUEST').trim();
+  const referenceId = String(req.query.referenceId || req.body?.referenceId || `FPINS${Date.now()}`).trim();
+  const launchUrl = cyrus.buildInsuranceLaunchUrl({ outletId, referenceId });
+
+  if (req.query.redirect === '1' || req.query.redirect === 'true') {
+    return res.redirect(launchUrl);
+  }
+
+  return success(res, {
+    launchUrl,
+    referenceId,
+    outletId,
+    callbackUrl: 'https://admin.flamepay.in/api/v1/insurance/cyrus-callback'
+  }, 'Cyrus Insurance portal URL generated');
+};
+
+router.get('/insurance/cyrus-launch', handleCyrusInsuranceLaunch);
+router.post('/insurance/cyrus-launch', handleCyrusInsuranceLaunch);
+
+// Callback endpoint for Cyrus Insurance (fetch_balance, wallet_debit, policy_data)
+router.all('/insurance/cyrus-callback', async (req, res) => {
+  const body = (req.body && Object.keys(req.body).length > 0) ? req.body : req.query;
+  const method = String(body?.Methodname || body?.methodname || '').trim().toLowerCase();
+  const outletId = String(body?.outlet_id || body?.OutletID || '').trim();
+
+  console.log('[Cyrus Insurance Callback]:', JSON.stringify(body).slice(0, 800));
+
+  try {
+    const user = (outletId && (await db.findUserLive(outletId))) || db.getUser(outletId) || db.currentUser || db.users[0] || null;
+
+    if (method === 'fetch_balance') {
+      const bal = Number(user?.walletBalance || 0).toFixed(2);
+      return res.status(200).json({
+        status: 'TXN',
+        balance: String(bal)
+      });
+    }
+
+    if (method === 'wallet_debit') {
+      const amt = Number(body?.txn_amount || body?.amount || 0);
+      const orderId = String(body?.order_id || `INS_${Date.now()}`);
+      const idOrderId = String(body?.id_order_id || '');
+      const cust = body?.customer_info || {};
+      const custName = [cust.first_name, cust.last_name].filter(Boolean).join(' ').trim() || user?.name || 'FlamePay User';
+
+      if (!user) {
+        return res.status(200).json({ status: 'ERR', message: 'Outlet user not found' });
+      }
+      if (!amt || amt <= 0) {
+        return res.status(200).json({ status: 'ERR', message: 'Invalid transaction amount' });
+      }
+      if (Number(user.walletBalance || 0) < amt) {
+        return res.status(200).json({ status: 'ERR', message: 'Insufficient wallet balance' });
+      }
+
+      // Idempotency check
+      const existingTxn = db.transactions.find(t => t.operatorRefNumber === orderId && t.category === 'insurance');
+      if (!existingTxn) {
+        user.walletBalance = Number((Number(user.walletBalance || 0) - amt).toFixed(2));
+        user.spentThisMonth = Number((Number(user.spentThisMonth || 0) + amt).toFixed(2));
+
+        const txnId = 'FPINS' + Date.now();
+        db.transactions.unshift({
+          id: txnId,
+          userId: user.id,
+          userName: custName,
+          title: 'Cyrus Insurance Policy Purchase',
+          subtitle: `Order: ${orderId}${idOrderId ? ` • Ref: ${idOrderId}` : ''}`,
+          amount: amt,
+          timestamp: new Date().toISOString(),
+          status: 'success',
+          category: 'insurance',
+          operatorName: 'Cyrus Insurance',
+          operatorRefNumber: orderId,
+          apiTransId: idOrderId,
+          mobile: cust.mobile || user.phone || '',
+          paymentMode: 'FlamePay Wallet'
+        });
+
+        db.insuranceLeads.unshift({
+          id: orderId,
+          userId: user.id,
+          userName: custName,
+          userPhone: cust.mobile || user.phone || '',
+          insuranceType: 'Cyrus Insurance Policy',
+          sumInsured: 'As per Policy',
+          planId: idOrderId || orderId,
+          premiumAmount: amt,
+          paymentMode: 'FlamePay Wallet',
+          provider: 'Cyrus Insurance',
+          status: 'issued',
+          appliedAt: new Date().toISOString()
+        });
+
+        await db.syncUser(user);
+        if (typeof db.scheduleSync === 'function') db.scheduleSync();
+      }
+
+      return res.status(200).json({
+        status: 'TXN',
+        message: 'Transaction Successful'
+      });
+    }
+
+    if (method === 'policy_data') {
+      const orderId = String(body?.order_id || '');
+      const idOrderId = String(body?.id_order_id || '');
+      const serviceType = String(body?.service_type || 'Insurance');
+      const subServiceType = String(body?.sub_service_type || 'POLICY_CHANNEL');
+      const policyData = body?.policy_data || {};
+
+      let lead = orderId ? db.insuranceLeads.find(l => l.id === orderId) : null;
+      if (lead) {
+        lead.status = 'issued';
+        lead.insuranceType = policyData.policy_type || serviceType || lead.insuranceType;
+        lead.provider = policyData.insurer || policyData.company || lead.provider || 'Cyrus Insurance';
+      } else if (orderId) {
+        db.insuranceLeads.unshift({
+          id: orderId,
+          userId: user?.id || outletId || '',
+          userName: user?.name || 'FlamePay User',
+          userPhone: user?.phone || '',
+          insuranceType: policyData.policy_type || `${serviceType} (${subServiceType})`,
+          sumInsured: policyData.sum_insured ? String(policyData.sum_insured) : 'As per Policy',
+          planId: idOrderId || orderId,
+          premiumAmount: Number(policyData.premium || body?.txn_amount || 0),
+          paymentMode: 'FlamePay Wallet',
+          provider: policyData.insurer || 'Cyrus Insurance',
+          status: 'issued',
+          appliedAt: new Date().toISOString()
+        });
+      }
+      if (typeof db.scheduleSync === 'function') db.scheduleSync();
+
+      return res.status(200).json({
+        status: 'TXN',
+        message: 'Transaction Successful'
+      });
+    }
+
+    return res.status(200).json({ status: 'ERR', message: `Unsupported Methodname: ${method || 'missing'}` });
+  } catch (err) {
+    console.error('[Cyrus Insurance Callback Error]:', err);
+    return res.status(200).json({ status: 'ERR', message: err.message || 'Callback processing failed' });
+  }
+});
+
 
 // --- CIBIL SCORE CHECK (Powered by Live Way2API & Deterministic Bureau Models) ---
 const calculateCibilFromPan = (pan, name = '') => {

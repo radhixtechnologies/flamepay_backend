@@ -454,6 +454,23 @@ const fetchCibilReport = async ({ name, mobile, pan, dob, gender, address, city,
   }
 };
 
+/**
+ * Build Cyrus Buy Insurance Portal Redirect URL
+ * Docs: GET https://cyrusrecharge.in/api/Cyrus_Insurance.aspx?MerchantID=<b64>&MerchantKey=<b64>&ReferenceID=...&OutletID=...
+ */
+const buildInsuranceLaunchUrl = ({ outletId, referenceId }) => {
+  const { memberId, pin } = getCredentials();
+  const rawMerchantId = process.env.CYRUS_INSURANCE_MERCHANT_ID || process.env.CYRUS_MERCHANT_ID || memberId || 'AP178923';
+  const rawMerchantKey = process.env.CYRUS_INSURANCE_KEY || process.env.CYRUS_MERCHANT_KEY || pin || 'B7C651DDC5';
+
+  const b64MerchantId = Buffer.from(String(rawMerchantId).trim(), 'utf8').toString('base64');
+  const b64MerchantKey = Buffer.from(String(rawMerchantKey).trim(), 'utf8').toString('base64');
+  const ref = String(referenceId || `FPINS${Date.now()}`).trim();
+  const outlet = String(outletId || 'FP_USER_1').trim();
+
+  return `${CYRUS_BASE}/api/Cyrus_Insurance.aspx?MerchantID=${encodeURIComponent(b64MerchantId)}&MerchantKey=${encodeURIComponent(b64MerchantKey)}&ReferenceID=${encodeURIComponent(ref)}&OutletID=${encodeURIComponent(outlet)}`;
+};
+
 module.exports = {
   getCredentials,
   resolveCircleCode,
@@ -467,6 +484,7 @@ module.exports = {
   checkStatus,
   raiseDispute,
   fetchCibilReport,
+  buildInsuranceLaunchUrl,
   setTestMode,
   getTestMode
 };
