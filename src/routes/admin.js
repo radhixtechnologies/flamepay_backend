@@ -192,11 +192,31 @@ router.get('/users', (req, res) => {
   res.json({ success: true, data: db.users });
 });
 
-router.post('/users/:id/balance', (req, res) => {
+router.post('/users/:id/balance', async (req, res) => {
   const user = db.users.find(u => u.id === req.params.id);
   if (!user) return res.status(404).json({ success: false, message: 'User not found' });
   const amount = Number(req.body.amount) || 0;
-  user.walletBalance += amount;
+  if (amount === 0) return res.status(400).json({ success: false, message: 'Amount must be non-zero' });
+
+  user.walletBalance = Number((Number(user.walletBalance || 0) + amount).toFixed(2));
+  const txnId = 'FPADM' + Date.now();
+  db.transactions.unshift({
+    id: txnId,
+    userId: user.id,
+    userName: user.name,
+    title: amount >= 0 ? 'Wallet Credit by Admin' : 'Wallet Debit by Admin',
+    subtitle: `${amount >= 0 ? 'Added' : 'Deducted'} ₹${Math.abs(amount)} • Admin Panel`,
+    amount: Math.abs(amount),
+    timestamp: new Date().toISOString(),
+    status: 'success',
+    category: 'wallet_topup',
+    mobile: user.phone || '',
+    paymentMode: 'Admin Credit',
+    type: amount >= 0 ? 'credit' : 'debit'
+  });
+
+  await db.syncUser(user);
+  await db.syncAll();
   res.json({ success: true, message: `Balance updated to ₹${user.walletBalance}`, user });
 });
 
