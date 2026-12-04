@@ -1131,14 +1131,14 @@ async function rejectTopup(id) {
   }
 }
 
-let isCyrusSandbox = true;
+let isCyrusSandbox = false;
 
 async function checkSystemSettings() {
   try {
     const res = await fetch(`${API_BASE}/admin/system/settings`);
     const json = await res.json();
     if (json.success && json.data) {
-      isCyrusSandbox = json.data.cyrusTestMode;
+      isCyrusSandbox = Boolean(json.data.cyrusTestMode);
       updateSandboxButtonUI();
     }
   } catch (e) {
@@ -1148,17 +1148,16 @@ async function checkSystemSettings() {
 
 function updateSandboxButtonUI() {
   const btn = document.getElementById('cyrus-sandbox-btn');
-  const txt = document.getElementById('cyrus-sandbox-text');
-  if (!btn || !txt) return;
+  if (!btn) return;
 
   if (isCyrusSandbox) {
     btn.className = 'btn btn-warning btn-sm';
-    btn.innerHTML = '<i class="fa-solid fa-flask"></i> <span>Sandbox: Active (Free Testing)</span>';
+    btn.innerHTML = '<i class="fa-solid fa-flask"></i> <span id="cyrus-sandbox-text">Sandbox: Active (Free Testing)</span>';
     btn.title = 'Recharges are simulated to protect real wallet. Click to switch to LIVE mode.';
   } else {
     btn.className = 'btn btn-danger btn-sm';
-    btn.innerHTML = '<i class="fa-solid fa-satellite-dish"></i> <span>Cyrus: LIVE (Real Wallet)</span>';
-    btn.title = 'Recharges will deduct real ₹67.67 Cyrus wallet. Click to switch to Sandbox.';
+    btn.innerHTML = '<i class="fa-solid fa-satellite-dish"></i> <span id="cyrus-sandbox-text">Cyrus: LIVE (Real Wallet)</span>';
+    btn.title = 'Recharges & Bills use real Cyrus wallet balance. Click to switch to Sandbox.';
   }
 }
 

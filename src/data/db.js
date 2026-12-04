@@ -35,9 +35,9 @@ class Database {
     // User Topup / Deposit Requests (Awaiting Admin Approval)
     this.topupRequests = [];
 
-    // Engine Settings (Supports Cyrus Sandbox / Test Mode for Free Development)
+    // Engine Settings (LIVE Real Wallet by default; admin can optionally toggle Sandbox)
     this.settings = {
-      cyrusTestMode: true, // Default to true so testing does not deduct real ₹67.67 Cyrus wallet!
+      cyrusTestMode: process.env.CYRUS_TEST_MODE === 'true',
       minWalletAddAmount: 10,
       maxWalletAddAmount: 50000,
       enforceWalletBalance: true

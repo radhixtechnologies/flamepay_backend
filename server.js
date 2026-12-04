@@ -9,6 +9,7 @@ const fs = require('fs');
 const apiRoutes = require('./src/routes/api');
 const adminRoutes = require('./src/routes/admin');
 const db = require('./src/data/db');
+const cyrus = require('./src/services/cyrus');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -135,10 +136,12 @@ process.on('uncaughtException', (err) => {
 
 (async () => {
   await db.init();
+  cyrus.setTestMode(Boolean(db.settings?.cyrusTestMode));
   app.listen(PORT, HOST, () => {
     console.log('==================================================');
     console.log(`🔥 FlamePay Backend Server is RUNNING on ${HOST}:${PORT}`);
     console.log(`🗄️  MySQL Database:  ${db.mysqlReady ? 'CONNECTED (u775573091_flamepay)' : 'IN-MEMORY FALLBACK'}`);
+    console.log(`⚡ Cyrus Engine:     ${cyrus.getTestMode() ? 'SANDBOX (Test Mode)' : 'LIVE (Real Wallet)'}`);
     console.log(`🌐 Official Website: http://${HOST}:${PORT}/`);
     console.log(`⚡ Admin Dashboard:  /admin or http://${HOST}:${PORT}/admin`);
     console.log(`🚀 API Base URL:     /api/v1`);

@@ -5,7 +5,7 @@
 
 const CYRUS_BASE = 'https://cyrusrecharge.in';
 
-let isSandboxMode = process.env.CYRUS_TEST_MODE === 'false' ? false : true;
+let isSandboxMode = process.env.CYRUS_TEST_MODE === 'true' ? true : false;
 
 const setTestMode = (val) => {
   isSandboxMode = Boolean(val);
