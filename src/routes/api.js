@@ -285,41 +285,20 @@ router.post('/user/kyc-submit', async (req, res) => {
   const clientPan = (panNumber || pan || '').toString().trim().toUpperCase();
   const clientAadhaar = (aadhaarNumber || aadhaar || (qrVerification && qrVerification.scannedAadhaar) || '').toString().replace(/\D/g, '').trim();
 
-  // Strict Way2API Live PAN Verification (if not already verified with Way2API orderId)
-  let finalPanVerif = panVerification && panVerification.orderId ? panVerification : null;
-  if (clientPan && !finalPanVerif) {
-    if (!/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(clientPan)) {
-      return fail(res, 'Invalid PAN number format. Must be 10 alphanumeric characters.', 400);
-    }
-    try {
-      const panCheck = await way2api.verifyPan(clientPan);
-      const panOk = Boolean(panCheck && panCheck.success === true && (!panCheck.status_code || Number(panCheck.status_code) === 200) && panCheck.data);
-      const panRes = panCheck?.data?.result || panCheck?.data || null;
-      if (!panOk || !panRes || (panRes.pan_status && String(panRes.pan_status).toUpperCase() !== 'E')) {
-        return fail(res, panCheck?.message || `PAN ${clientPan} could not be verified with Income Tax Department (NSDL).`, 400);
-      }
-      finalPanVerif = {
-        pan: panRes.pan_number || clientPan,
-        name: panRes.full_name || clientName,
-        status: panRes.pan_status_desc || 'EXISTING AND VALID',
-        aadhaarSeedingStatus: panRes.aadhaar_seeding_status === 'Y' ? 'LINKED' : (panRes.aadhaar_seeding_status || ''),
-        orderId: panCheck.order_id || panCheck.data?.order_id || '',
-        isLiveVerified: true,
-      };
-      if (panRes.full_name) clientName = panRes.full_name;
-    } catch (err) {
-      return fail(res, `PAN verification service unreachable: ${err.message}`, 502);
-    }
-  }
+  // Aadhaar-only KYC: PAN verification is intentionally skipped during KYC
+  let finalPanVerif = null;
 
   // Strict Live Aadhaar Verification (if not already verified)
   let finalAadhaarVerif = aadhaarVerification && aadhaarVerification.orderId ? aadhaarVerification : null;
+  if (!clientAadhaar && !finalAadhaarVerif) {
+    return fail(res, 'Aadhaar number is required for KYC verification.', 400);
+  }
   if (clientAadhaar && !finalAadhaarVerif) {
     if (!/^[2-9]{1}[0-9]{11}$/.test(clientAadhaar)) {
       return fail(res, 'Invalid Aadhaar number format. Must be a valid 12-digit UIDAI number.', 400);
     }
     try {
-      const uidCheck = await way2api.verifyAadhaar(clientAadhaar, clientPan);
+      const uidCheck = await way2api.verifyAadhaar(clientAadhaar, '');
       const uidOk = Boolean(uidCheck && uidCheck.success === true && (!uidCheck.status_code || Number(uidCheck.status_code) === 200) && uidCheck.data);
       const uidRes = uidCheck?.data?.result || uidCheck?.data || null;
       if (!uidOk || !uidRes) {
