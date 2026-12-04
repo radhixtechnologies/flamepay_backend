@@ -2558,33 +2558,69 @@ router.post('/cibil/check', async (req, res) => {
       address,
       pincode
     });
-    console.log('[CIBIL Check] Cyrus Raw Response:', JSON.stringify(cyrusResp).slice(0, 600));
+    console.log('[CIBIL Check] Cyrus Raw Response:', JSON.stringify(cyrusResp).slice(0, 1500));
 
-    const payloadRoot = cyrusResp?.data || cyrusResp?.result || {};
-    const asset = payloadRoot?.GetCustomerAssetsResponse?.GetCustomerAssetsSuccess?.Asset || cyrusResp?.GetCustomerAssetsResponse?.GetCustomerAssetsSuccess?.Asset;
-    const trueLinkReport = asset?.TrueLinkCreditReport;
+    // Recursive helper to find any key/path in Cyrus response (handles result, data, credit_report, TrueLinkCreditReport, arrays, etc.)
+    const findNestedValue = (obj, matcher, depth = 0) => {
+      if (!obj || typeof obj !== 'object' || depth > 12) return undefined;
+      if (Array.isArray(obj)) {
+        for (const item of obj) {
+          const found = findNestedValue(item, matcher, depth + 1);
+          if (found !== undefined) return found;
+        }
+        return undefined;
+      }
+      for (const [k, v] of Object.entries(obj)) {
+        const resMatch = matcher(k, v);
+        if (resMatch !== undefined) return resMatch;
+      }
+      for (const v of Object.values(obj)) {
+        if (v && typeof v === 'object') {
+          const found = findNestedValue(v, matcher, depth + 1);
+          if (found !== undefined) return found;
+        }
+      }
+      return undefined;
+    };
+
+    const trueLinkReport = findNestedValue(cyrusResp, (k, v) => (k === 'TrueLinkCreditReport' && v && typeof v === 'object' ? v : undefined));
     const borrower = trueLinkReport?.Borrower;
     const creditScore = Array.isArray(borrower?.CreditScore) ? borrower.CreditScore[0] : borrower?.CreditScore;
 
-    const extractedScore = Number(
+    let extractedScore = Number(
       creditScore?.riskScore ||
       creditScore?.score ||
-      payloadRoot?.score ||
-      payloadRoot?.riskScore ||
-      payloadRoot?.cibilScore ||
-      cyrusResp?.score ||
       0
     );
+
+    if (!extractedScore || extractedScore < 300 || extractedScore > 900) {
+      const deepScore = findNestedValue(cyrusResp, (k, v) => {
+        if (!/^(risk_?score|cibil_?score|credit_?score|bureau_?score|score|score_?value)$/i.test(k)) return undefined;
+        if (typeof v === 'number' || typeof v === 'string') {
+          const n = Number(String(v).replace(/[^0-9-]/g, ''));
+          if (n >= 300 && n <= 900) return n;
+        }
+        return undefined;
+      });
+      if (deepScore) extractedScore = deepScore;
+    }
+
+    const noHistoryCode = findNestedValue(cyrusResp, (k, v) => {
+      if (!/^(risk_?score|cibil_?score|credit_?score|score)$/i.test(k)) return undefined;
+      const s = String(v ?? '').trim();
+      return (s === '-1' || s === '000-1' || s === '0' || s.toUpperCase() === 'NH') ? s : undefined;
+    });
 
     if (extractedScore >= 300 && extractedScore <= 900) {
       parsedScore = extractedScore;
       parsedRating = parsedScore >= 750 ? 'Excellent' : (parsedScore >= 700 ? 'Good' : (parsedScore >= 650 ? 'Fair' : 'Poor'));
       parsedReportId = trueLinkReport?.ReferenceKey || cyrusResp?.requestId || cyrusResp?.['cy-requestId'] || parsedReportId;
       rawReportData = trueLinkReport || cyrusResp;
-      activeLines = (trueLinkReport?.TradeLinePartition || []).length;
+      const tradelines = trueLinkReport?.TradeLinePartition || findNestedValue(cyrusResp, (k, v) => (k === 'TradeLinePartition' && Array.isArray(v) ? v : undefined)) || [];
+      activeLines = Array.isArray(tradelines) ? tradelines.length : 0;
 
       // Extract factors from Cyrus CreditScoreFactor
-      const rawFactors = creditScore?.CreditScoreFactor || [];
+      const rawFactors = creditScore?.CreditScoreFactor || findNestedValue(cyrusResp, (k, v) => (k === 'CreditScoreFactor' && Array.isArray(v) ? v : undefined)) || [];
       if (Array.isArray(rawFactors) && rawFactors.length > 0) {
         parsedFactors = rawFactors.map((f, idx) => {
           const texts = f.FactorText || [];
@@ -2598,8 +2634,10 @@ router.post('/cibil/check', async (req, res) => {
           };
         });
       }
+    } else if (noHistoryCode) {
+      cyrusResp._noHistoryMessage = `TransUnion CIBIL returned "${noHistoryCode}" (No Credit History / New-to-Credit on this PAN).`;
     } else {
-      console.log('[CIBIL Check] Cyrus returned no numeric score or response:', cyrusResp?.message || cyrusResp?.status);
+      console.log('[CIBIL Check] Cyrus returned no numeric score:', JSON.stringify(cyrusResp).slice(0, 800));
     }
   } catch (e) {
     console.error('[Cyrus CIBIL API Exception]:', e.message);
@@ -2607,10 +2645,13 @@ router.post('/cibil/check', async (req, res) => {
 
   if (!parsedScore || parsedScore < 300 || parsedScore > 900) {
     const cyrusMsg =
+      cyrusResp?._noHistoryMessage ||
       cyrusResp?.message ||
       cyrusResp?.data?.message ||
       cyrusResp?.result?.message ||
-      cyrusResp?.status ||
+      (cyrusResp?.status === 'Success'
+        ? `Success (${JSON.stringify(cyrusResp?.result || cyrusResp?.data || {}).slice(0, 220)})`
+        : cyrusResp?.status) ||
       cyrusResp?.StatusDescription ||
       cyrusResp?.error ||
       '';
