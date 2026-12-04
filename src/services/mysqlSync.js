@@ -375,47 +375,23 @@ async function syncTickets(tickets) {
   }
   if (ids.length > 0) {
     await mysql.query(`DELETE FROM support_tickets WHERE id NOT IN (${ids.map(() => '?').join(',')})`, ids);
+  } else {
+    await mysql.query(`DELETE FROM support_tickets`);
   }
 }
 
 async function seedIfEmpty(db) {
-  const tables = [
-    ['users', db.users, upsertUser],
-    ['transactions', db.transactions, upsertTransaction],
-    ['kyc_requests', db.kycRequests, upsertKyc],
-    ['loan_leads', db.loanLeads, upsertLoanLead],
-    ['credit_card_leads', db.creditCardLeads, upsertCreditCardLead],
-    ['insurance_leads', db.insuranceLeads, upsertInsuranceLead],
-    ['cibil_inquiries', db.cibilInquiries, upsertCibilInquiry],
-    ['topup_requests', db.topupRequests, upsertTopupRequest]
-  ];
-
-  for (const [table, arr, fn] of tables) {
-    const cntRows = await mysql.query(`SELECT COUNT(*) AS cnt FROM ${table}`);
-    if (cntRows && Number(cntRows[0]?.cnt || 0) === 0 && Array.isArray(arr) && arr.length > 0) {
-      for (const item of arr) {
-        await fn(item);
-      }
-      console.log(`[MySQL] Seeded ${arr.length} rows into ${table}`);
-    }
-  }
-
+  // Only seed promotional offers when empty; users/transactions/leads stay clean until real entries arrive.
   const offerCnt = await mysql.query(`SELECT COUNT(*) AS cnt FROM offers`);
-  if (offerCnt && Number(offerCnt[0]?.cnt || 0) === 0 && db.offers.length > 0) {
+  if (offerCnt && Number(offerCnt[0]?.cnt || 0) === 0 && Array.isArray(db.offers) && db.offers.length > 0) {
     await syncOffers(db.offers);
     console.log(`[MySQL] Seeded ${db.offers.length} rows into offers`);
-  }
-
-  const ticketCnt = await mysql.query(`SELECT COUNT(*) AS cnt FROM support_tickets`);
-  if (ticketCnt && Number(ticketCnt[0]?.cnt || 0) === 0 && db.supportTickets.length > 0) {
-    await syncTickets(db.supportTickets);
-    console.log(`[MySQL] Seeded ${db.supportTickets.length} rows into support_tickets`);
   }
 }
 
 async function loadIntoDb(db) {
   const users = await mysql.query(`SELECT * FROM users ORDER BY updated_at DESC`);
-  if (Array.isArray(users) && users.length > 0) {
+  if (Array.isArray(users)) {
     db.users = users.map(rowToUser);
   }
 

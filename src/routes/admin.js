@@ -122,6 +122,9 @@ router.post('/loans/:id/notes', (req, res) => {
 
 // Quick simulate endpoint for testing from Admin dashboard
 router.post('/loans/simulate', (req, res) => {
+  if (!db.users || db.users.length === 0) {
+    return res.status(400).json({ success: false, message: 'No registered users yet. Register a user in the app first.' });
+  }
   const user = db.users[Math.floor(Math.random() * db.users.length)];
   const types = ['Personal Loan', 'Business Loan', 'Home Loan', 'Loan Against Property'];
   const randomType = types[Math.floor(Math.random() * types.length)];
@@ -249,7 +252,9 @@ router.post('/topups/:id/approve', (req, res) => {
 
   // Credit user's wallet
   const user = db.users.find(u => u.id === topup.userId) || db.users[0];
-  user.walletBalance += topup.amount;
+  if (user) {
+    user.walletBalance = Number(user.walletBalance || 0) + Number(topup.amount || 0);
+  }
 
   // Update associated transaction
   const txn = db.transactions.find(t => t.id === topup.id);
@@ -260,9 +265,9 @@ router.post('/topups/:id/approve', (req, res) => {
 
   res.json({
     success: true,
-    message: `Topup of ₹${topup.amount} approved! User ${user.name} wallet balance is now ₹${user.walletBalance}`,
+    message: `Topup of ₹${topup.amount} approved! ${user ? `User ${user.name} wallet balance is now ₹${user.walletBalance}` : 'User record not found.'}`,
     topup,
-    userBalance: user.walletBalance
+    userBalance: user ? user.walletBalance : null
   });
 });
 

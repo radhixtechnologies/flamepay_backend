@@ -2870,7 +2870,12 @@ async function processPaidCashfreeOrder({
 
   const executionPromise = (async () => {
     const orderCtx = pendingCashfreeOrders.get(orderId) || {};
-    const user = (orderCtx.userId && db.getUser(orderCtx.userId)) || userFallback || db.currentUser || db.users[0];
+    const user = (orderCtx.userId && db.getUser(orderCtx.userId)) || userFallback || db.currentUser || db.users[0] || {
+      id: 'FP_USER_GUEST',
+      name: 'FlamePay User',
+      phone: mobileFallback || '',
+      walletBalance: 0
+    };
     const targetMobile = mobileFallback || orderCtx.mobile || user.phone;
     const targetOperator = operatorFallback || orderCtx.operator || 'Jio';
     const targetCircle = circleFallback || orderCtx.circle || 'Delhi';
