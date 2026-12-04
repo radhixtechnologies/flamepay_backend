@@ -2560,16 +2560,19 @@ router.post('/cibil/check', async (req, res) => {
     });
     console.log('[CIBIL Check] Cyrus Raw Response:', JSON.stringify(cyrusResp).slice(0, 600));
 
-    const asset = cyrusResp?.data?.GetCustomerAssetsResponse?.GetCustomerAssetsSuccess?.Asset;
+    const payloadRoot = cyrusResp?.data || cyrusResp?.result || {};
+    const asset = payloadRoot?.GetCustomerAssetsResponse?.GetCustomerAssetsSuccess?.Asset || cyrusResp?.GetCustomerAssetsResponse?.GetCustomerAssetsSuccess?.Asset;
     const trueLinkReport = asset?.TrueLinkCreditReport;
     const borrower = trueLinkReport?.Borrower;
-    const creditScore = borrower?.CreditScore;
+    const creditScore = Array.isArray(borrower?.CreditScore) ? borrower.CreditScore[0] : borrower?.CreditScore;
 
     const extractedScore = Number(
       creditScore?.riskScore ||
       creditScore?.score ||
-      cyrusResp?.data?.score ||
-      cyrusResp?.data?.riskScore ||
+      payloadRoot?.score ||
+      payloadRoot?.riskScore ||
+      payloadRoot?.cibilScore ||
+      cyrusResp?.score ||
       0
     );
 
@@ -2603,11 +2606,18 @@ router.post('/cibil/check', async (req, res) => {
   }
 
   if (!parsedScore || parsedScore < 300 || parsedScore > 900) {
-    const cyrusMsg = cyrusResp?.message || cyrusResp?.data?.message || cyrusResp?.error || '';
+    const cyrusMsg =
+      cyrusResp?.message ||
+      cyrusResp?.data?.message ||
+      cyrusResp?.result?.message ||
+      cyrusResp?.status ||
+      cyrusResp?.StatusDescription ||
+      cyrusResp?.error ||
+      '';
     return error(
       res,
       cyrusMsg
-        ? `Cyrus CIBIL Error: ${cyrusMsg}`
+        ? `Cyrus CIBIL Error (${cyrusResp?.statuscode || cyrusResp?.statusCode || 'API'}): ${cyrusMsg}`
         : `Could not fetch genuine CIBIL score from Cyrus for PAN ${clientPan}. Please verify PAN, Full Name, and DOB.`,
       400
     );
