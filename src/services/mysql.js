@@ -86,7 +86,7 @@ async function ensureSchema() {
       is_vip TINYINT(1) NOT NULL DEFAULT 0,
       kyc_status VARCHAR(32) NOT NULL DEFAULT 'pending',
       wallet_balance DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-      cibil_score INT NOT NULL DEFAULT 750,
+      cibil_score INT NULL DEFAULT NULL,
       pan VARCHAR(20) NULL,
       aadhaar VARCHAR(32) NULL,
       dob VARCHAR(32) NULL,
@@ -285,6 +285,9 @@ async function ensureSchema() {
   for (const sql of statements) {
     await p.query(sql);
   }
+  try {
+    await p.query('ALTER TABLE users MODIFY COLUMN cibil_score INT NULL DEFAULT NULL');
+  } catch (_) {}
   console.log('[MySQL] All 12 FlamePay tables verified/created successfully.');
   return true;
 }

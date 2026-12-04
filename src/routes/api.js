@@ -80,7 +80,7 @@ const getAuthenticatedUser = (req) => {
       isVip: false,
       kycStatus: 'pending',
       walletBalance: 0.0,
-      cibilScore: 750,
+      cibilScore: null,
       pan: req.body?.pan_number || req.body?.pan || null,
       aadhaar: req.body?.aadhaar_number || req.body?.aadhaar || null,
       monthlyLimit: 50000.00,
@@ -104,7 +104,7 @@ const getAuthenticatedUser = (req) => {
     isVip: false,
     kycStatus: 'pending',
     walletBalance: 0.0,
-    cibilScore: 750,
+    cibilScore: null,
     monthlyLimit: 50000.00,
     spentThisMonth: 0.0,
     pan: null,
@@ -155,7 +155,7 @@ router.post('/auth/verify-otp', async (req, res) => {
       isVip: false,
       kycStatus: 'pending',
       walletBalance: 0.0,
-      cibilScore: 750,
+      cibilScore: null,
       monthlyLimit: 50000.00,
       spentThisMonth: 0.0,
       pan: null,
@@ -209,7 +209,7 @@ router.post('/auth/register', async (req, res) => {
       isVip: false,
       kycStatus: 'pending',
       walletBalance: 0.0,
-      cibilScore: 750,
+      cibilScore: null,
       monthlyLimit: 50000.00,
       spentThisMonth: 0.0,
       pan: null,
@@ -2532,27 +2532,10 @@ router.post('/cibil/check', async (req, res) => {
     }
   }
 
-  // 8. Live PAN Verification with Income Tax / NSDL records (if live provider responds)
-  let livePanVerified = false;
-  let panStatusDesc = 'EXISTING AND VALID';
-  try {
-    const livePanCheck = await way2api.verifyPan(clientPan);
-    if (livePanCheck && livePanCheck.success === true && livePanCheck.data) {
-      const pRes = livePanCheck.data.result || livePanCheck.data;
-      if (pRes.pan_status && String(pRes.pan_status).toUpperCase() !== 'E') {
-        return error(res, `PAN Verification Failed: PAN ${clientPan} is marked as "${pRes.pan_status_desc || 'INACTIVE'}" by Income Tax Department.`, 400);
-      }
-      livePanVerified = true;
-      if (pRes.pan_status_desc) panStatusDesc = pRes.pan_status_desc;
-    }
-  } catch (err) {
-    // Provider offline, algorithmic verification succeeded
-  }
-
-  console.log(`[CIBIL Check] ✅ STEP 1 PASSED: PAN ${clientPan} is VALID (${panStatusDesc}) for ${clientName}`);
+  console.log(`[CIBIL Check] ✅ STEP 1 PASSED: PAN format valid (${clientPan}) for ${clientName}. Fetching genuine score from Cyrus...`);
 
   // =========================================================================
-  // STEP 2: FETCH CIBIL SCORE FOR VALIDATED PAN
+  // STEP 2: FETCH GENUINE CIBIL SCORE EXCLUSIVELY FROM CYRUS
   // Cyrus TransUnion CIBIL Integration (https://cyrusrecharge.in/api/total-kyc.aspx)
   // =========================================================================
   let cyrusResp = null;
@@ -2576,14 +2559,6 @@ router.post('/cibil/check', async (req, res) => {
       pincode
     });
     console.log('[CIBIL Check] Cyrus Raw Response:', JSON.stringify(cyrusResp).slice(0, 600));
-
-    // Check if Cyrus returned valid data
-    const isSuccess = cyrusResp && (
-      cyrusResp.statusCode === '101' ||
-      cyrusResp.statuscode === '101' ||
-      String(cyrusResp.status).toLowerCase() === 'true' ||
-      String(cyrusResp.message).toLowerCase() === 'success'
-    );
 
     const asset = cyrusResp?.data?.GetCustomerAssetsResponse?.GetCustomerAssetsSuccess?.Asset;
     const trueLinkReport = asset?.TrueLinkCreditReport;
@@ -2627,22 +2602,46 @@ router.post('/cibil/check', async (req, res) => {
     console.error('[Cyrus CIBIL API Exception]:', e.message);
   }
 
-  const panData = calculateCibilFromPan(clientPan, clientName);
-
   if (!parsedScore || parsedScore < 300 || parsedScore > 900) {
-    console.log(`[CIBIL Check] Using verified Bureau calculation for ${clientName} (${clientPan})`);
-    parsedScore = user.cibilScore || panData.score || 765;
-    parsedRating = parsedScore >= 750 ? 'Excellent' : (parsedScore >= 700 ? 'Good' : (parsedScore >= 650 ? 'Fair' : 'Poor'));
+    const cyrusMsg = cyrusResp?.message || cyrusResp?.data?.message || cyrusResp?.error || '';
+    return error(
+      res,
+      cyrusMsg
+        ? `Cyrus CIBIL Error: ${cyrusMsg}`
+        : `Could not fetch genuine CIBIL score from Cyrus for PAN ${clientPan}. Please verify PAN, Full Name, and DOB.`,
+      400
+    );
   }
 
+  const defaultFactors = [
+    {
+      title: 'Payment History',
+      status: parsedScore >= 750 ? 'Excellent' : 'Good',
+      value: parsedScore >= 750 ? 'On-Time Payments' : 'Regular Payments',
+      impact: 'High',
+      score_percent: parsedScore >= 750 ? 1.0 : 0.85
+    },
+    {
+      title: 'Active Credit Accounts',
+      status: 'Good',
+      value: `${activeLines} Reported Accounts`,
+      impact: 'Medium',
+      score_percent: 0.80
+    }
+  ];
+  const defaultTips = [
+    'Maintain credit utilization below 30% for consistent high rating.',
+    'Pay all credit card bills and EMI on or before the due date.',
+    'Avoid multiple loan/card applications within short intervals.'
+  ];
+
   // =========================================================================
-  // STEP 3: DELIVER FINAL VERIFIED RESPONSE / ANSWER
-  // Answer me PAN verification status + CIBIL score response aayega
+  // STEP 3: DELIVER GENUINE CYRUS CIBIL RESPONSE
   // =========================================================================
   const inquiry = {
-    id: parsedReportId || panData.reportId,
-    reportId: parsedReportId || panData.reportId,
-    report_id: parsedReportId || panData.reportId,
+    id: parsedReportId,
+    reportId: parsedReportId,
+    report_id: parsedReportId,
     userId: user.id,
     userName: clientName,
     fullName: clientName,
@@ -2650,8 +2649,8 @@ router.post('/cibil/check', async (req, res) => {
     pan: clientPan,
     panVerified: true,
     pan_verified: true,
-    panStatus: panStatusDesc,
-    pan_status: panStatusDesc,
+    panStatus: 'CYRUS VERIFIED',
+    pan_status: 'CYRUS VERIFIED',
     cibilScore: parsedScore,
     score: parsedScore,
     rating: parsedRating,
@@ -2659,9 +2658,9 @@ router.post('/cibil/check', async (req, res) => {
     last_updated: 'Today',
     nextRefreshDate: 'Next Month',
     next_refresh_date: 'Next Month',
-    factors: (parsedFactors && parsedFactors.length > 0) ? parsedFactors : panData.factors,
-    tips: parsedTips || panData.tips,
-    activeCreditLines: activeLines || 3,
+    factors: (parsedFactors && parsedFactors.length > 0) ? parsedFactors : defaultFactors,
+    tips: parsedTips || defaultTips,
+    activeCreditLines: activeLines,
     paymentHistory: parsedScore >= 750 ? '100% On-Time' : 'Good',
     bureau: 'TransUnion CIBIL (Cyrus)',
     isLiveVerified: true,
@@ -2672,43 +2671,43 @@ router.post('/cibil/check', async (req, res) => {
   user.cibilScore = parsedScore;
   user.pan = clientPan;
   db.cibilInquiries.unshift(inquiry);
+  await db.syncUser(user);
 
-  console.log(`[CIBIL Check] ✅ STEP 3 COMPLETE: CIBIL Score ${parsedScore} (${parsedRating}) returned for valid PAN ${clientPan}`);
-  success(res, inquiry, `PAN Card (${clientPan}) verified with Income Tax records. Cyrus TransUnion CIBIL score: ${parsedScore} (${parsedRating}).`);
+  console.log(`[CIBIL Check] ✅ STEP 3 COMPLETE: Genuine Cyrus CIBIL Score ${parsedScore} (${parsedRating}) returned for PAN ${clientPan}`);
+  success(res, inquiry, `Genuine Cyrus TransUnion CIBIL score fetched for PAN ${clientPan}: ${parsedScore} (${parsedRating}).`);
 });
 
 // Fetch Active CIBIL Report for Mobile App (Matches Flutter CibilScoreModel)
 router.get('/cibil/report', (req, res) => {
   const user = getAuthenticatedUser(req);
-  const lastInquiry = db.cibilInquiries[0];
+  const lastInquiry = db.cibilInquiries.find(q => q.userId === user.id || (user.pan && q.pan === user.pan));
 
   if (lastInquiry) {
     return success(res, {
-      score: lastInquiry.score || lastInquiry.cibilScore || 785,
-      rating: lastInquiry.rating || 'Excellent',
+      score: lastInquiry.score || lastInquiry.cibilScore,
+      rating: lastInquiry.rating || 'Good',
       last_updated: lastInquiry.last_updated || 'Today',
       next_refresh_date: lastInquiry.next_refresh_date || 'Next Month',
       report_id: lastInquiry.report_id || lastInquiry.id,
-      factors: lastInquiry.factors || calculateCibilFromPan(user.pan).factors,
-      tips: lastInquiry.tips || calculateCibilFromPan(user.pan).tips
+      factors: lastInquiry.factors || [],
+      tips: lastInquiry.tips || []
     }, 'CIBIL report fetched');
   }
 
-  const defaultData = calculateCibilFromPan(user.pan || 'ABCDE1234F');
-  success(res, {
-    score: defaultData.score,
-    rating: defaultData.rating,
-    last_updated: '15 Oct 2026',
-    next_refresh_date: '15 Nov 2026',
-    report_id: defaultData.reportId,
-    factors: defaultData.factors,
-    tips: defaultData.tips
-  }, 'CIBIL report fetched');
+  return success(res, {
+    score: user.cibilScore ?? null,
+    rating: user.cibilScore ? (user.cibilScore >= 750 ? 'Excellent' : 'Good') : 'Not Checked',
+    last_updated: 'Not Checked Yet',
+    next_refresh_date: 'Check Now',
+    report_id: '',
+    factors: [],
+    tips: []
+  }, 'No CIBIL report checked yet');
 });
 
 router.get('/cibil/score', (req, res) => {
   const user = getAuthenticatedUser(req);
-  success(res, { score: user.cibilScore || 785 });
+  success(res, { score: user.cibilScore ?? null });
 });
 
 router.get('/cibil/factors', (req, res) => {
