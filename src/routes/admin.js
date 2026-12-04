@@ -212,7 +212,7 @@ router.get('/kyc-requests', (req, res) => {
   res.json({ success: true, data: db.kycRequests });
 });
 
-router.post('/kyc-requests/:id/action', (req, res) => {
+router.post('/kyc-requests/:id/action', async (req, res) => {
   const reqItem = db.kycRequests.find(k => k.id === req.params.id);
   if (!reqItem) return res.status(404).json({ success: false, message: 'KYC request not found' });
   
@@ -226,7 +226,9 @@ router.post('/kyc-requests/:id/action', (req, res) => {
       user.monthlyLimit = 200000.00;
       user.isVip = true;
     }
+    await db.syncUser(user);
   }
+  await db.syncAll();
 
   res.json({ success: true, message: `KYC request ${reqItem.status}`, kyc: reqItem });
 });

@@ -321,9 +321,8 @@ router.post('/user/kyc-submit', async (req, res) => {
   if (clientName) user.name = clientName;
   if (clientPan) user.pan = clientPan;
   if (clientAadhaar) user.aadhaar = clientAadhaar;
-  user.kycStatus = 'verified';
-  user.monthlyLimit = 200000.00;
-  user.isVip = true;
+  // Require explicit Admin approval before marking user KYC verified
+  user.kycStatus = 'submitted';
 
   const reqId = 'KYC_REQ_' + Date.now().toString().slice(-4);
   const uploadsDir = path.join(__dirname, '../../public/uploads/kyc');
@@ -396,11 +395,10 @@ router.post('/user/kyc-submit', async (req, res) => {
     address: finalAddr,
     annualIncome: annualIncome || 'Above 5 Lakhs',
     occupation: occupation || 'Professional',
-    status: 'approved',
+    status: 'pending',
     documents: Object.keys(processedDocs).length > 0 ? processedDocs : {
       aadhaarFront: { name: 'Aadhaar_Front_Verified.jpg', type: 'Aadhaar Card (Front)' },
       aadhaarBack: { name: 'Aadhaar_Back_Verified.jpg', type: 'Aadhaar Card (Back)' },
-      panCard: { name: 'PAN_Card_Verified.jpg', type: 'PAN Card' },
       selfie: { name: 'Live_Selfie_Matched.jpg', type: 'Live Selfie' }
     },
     qrVerification: qrVerification || null,
@@ -412,8 +410,10 @@ router.post('/user/kyc-submit', async (req, res) => {
   };
 
   db.kycRequests.unshift(kycEntry);
+  await db.syncUser(user);
+  if (typeof db.scheduleSync === 'function') db.scheduleSync();
 
-  success(res, { status: 'verified', user, kyc: kycEntry }, 'KYC verified successfully');
+  success(res, { status: 'submitted', user, kyc: kycEntry }, 'KYC submitted successfully! Awaiting Admin verification & approval.');
 });
 
 // --- WALLET & TRANSFERS ---
