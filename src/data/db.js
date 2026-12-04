@@ -35,9 +35,9 @@ class Database {
     // User Topup / Deposit Requests (Awaiting Admin Approval)
     this.topupRequests = [];
 
-    // Engine Settings (LIVE Real Wallet by default; admin can optionally toggle Sandbox)
+    // Engine Settings (LIVE Real Wallet only)
     this.settings = {
-      cyrusTestMode: process.env.CYRUS_TEST_MODE === 'true',
+      cyrusTestMode: false,
       minWalletAddAmount: 10,
       maxWalletAddAmount: 50000,
       enforceWalletBalance: true

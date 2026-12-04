@@ -143,7 +143,6 @@ function refreshCurrentTab() {
 // Load All Data Engine
 async function loadAllData() {
   fetchStats();
-  checkSystemSettings();
   fetchTopups();
   fetchLoans();
   fetchCreditCards();
@@ -1128,61 +1127,6 @@ async function rejectTopup(id) {
     }
   } catch (e) {
     alert('Error rejecting topup: ' + e.message);
-  }
-}
-
-let isCyrusSandbox = false;
-
-async function checkSystemSettings() {
-  try {
-    const res = await fetch(`${API_BASE}/admin/system/settings`);
-    const json = await res.json();
-    if (json.success && json.data) {
-      isCyrusSandbox = Boolean(json.data.cyrusTestMode);
-      updateSandboxButtonUI();
-    }
-  } catch (e) {
-    console.error('Settings error:', e);
-  }
-}
-
-function updateSandboxButtonUI() {
-  const btn = document.getElementById('cyrus-sandbox-btn');
-  if (!btn) return;
-
-  if (isCyrusSandbox) {
-    btn.className = 'btn btn-warning btn-sm';
-    btn.innerHTML = '<i class="fa-solid fa-flask"></i> <span id="cyrus-sandbox-text">Sandbox: Active (Free Testing)</span>';
-    btn.title = 'Recharges are simulated to protect real wallet. Click to switch to LIVE mode.';
-  } else {
-    btn.className = 'btn btn-danger btn-sm';
-    btn.innerHTML = '<i class="fa-solid fa-satellite-dish"></i> <span id="cyrus-sandbox-text">Cyrus: LIVE (Real Wallet)</span>';
-    btn.title = 'Recharges & Bills use real Cyrus wallet balance. Click to switch to Sandbox.';
-  }
-}
-
-async function toggleCyrusTestMode() {
-  const newMode = !isCyrusSandbox;
-  const confirmMsg = newMode 
-    ? 'Switch to Cyrus Sandbox Mode? (Recharges will be simulated for free testing)'
-    : 'Switch to Cyrus LIVE Mode? (Recharges will deduct real balance from your ₹67.67 Cyrus wallet)';
-  
-  if (!confirm(confirmMsg)) return;
-
-  try {
-    const res = await fetch(`${API_BASE}/admin/system/test-mode`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ testMode: newMode })
-    });
-    const json = await res.json();
-    if (json.success) {
-      isCyrusSandbox = json.cyrusTestMode;
-      updateSandboxButtonUI();
-      showToast(json.message);
-    }
-  } catch (e) {
-    alert('Error toggling test mode: ' + e.message);
   }
 }
 

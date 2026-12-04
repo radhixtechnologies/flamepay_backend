@@ -288,26 +288,25 @@ router.post('/topups/:id/reject', (req, res) => {
   res.json({ success: true, message: 'Topup request rejected', topup });
 });
 
-// --- SYSTEM SETTINGS & SANDBOX TOGGLE ---
+// --- SYSTEM SETTINGS (CYRUS LOCKED TO LIVE MODE) ---
 router.get('/system/settings', (req, res) => {
   res.json({
     success: true,
     data: {
       bankDetails: db.bankDetails,
       settings: db.settings,
-      cyrusTestMode: cyrus.getTestMode()
+      cyrusTestMode: false
     }
   });
 });
 
 router.post('/system/test-mode', (req, res) => {
-  const { testMode } = req.body;
-  const isEnabled = cyrus.setTestMode(testMode);
-  db.settings.cyrusTestMode = isEnabled;
+  cyrus.setTestMode(false);
+  db.settings.cyrusTestMode = false;
   res.json({
     success: true,
-    message: isEnabled ? 'Cyrus Sandbox / Test Mode ENABLED (Free simulated recharge - Real wallet protected)' : 'Cyrus LIVE Mode ENABLED (Will deduct real ₹67.67 Cyrus wallet)',
-    cyrusTestMode: isEnabled
+    message: 'Cyrus is locked to LIVE Mode (Real Wallet only).',
+    cyrusTestMode: false
   });
 });
 
