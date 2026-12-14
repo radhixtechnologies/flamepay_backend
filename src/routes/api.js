@@ -1173,15 +1173,99 @@ router.get('/fastag/banks', async (req, res) => {
   success(res, banks, 'FASTag banks retrieved');
 });
 
+// Helper to parse Cyrus get_billfetch response for FASTag
+const parseCyrusFastagResponse = (cyrusData) => {
+  const rawRoot = Array.isArray(cyrusData) ? cyrusData[0] : (cyrusData || {});
+  const billObj = Array.isArray(rawRoot?.data) ? rawRoot.data[0] : (rawRoot?.data || rawRoot || {});
+  const rootStatus = String(rawRoot?.Status ?? rawRoot?.status ?? rawRoot?.statuscode ?? '').toLowerCase().trim();
+  const hasError = rootStatus === '0' || rootStatus === 'err' || rootStatus === 'error' || rootStatus === 'failure'
+    || Boolean(rawRoot?.ErrorMessage || billObj?.ErrorMessage);
+
+  // Some Cyrus BBPS billers return balance/status inside AdditionalInfo array [{ Key, Value }]
+  let addOwner = '';
+  let addBalance = null;
+  let addStatus = '';
+  const addInfo = billObj?.AdditionalInfo || rawRoot?.AdditionalInfo;
+  if (Array.isArray(addInfo)) {
+    for (const item of addInfo) {
+      const k = String(item?.Key || item?.name || '').toLowerCase();
+      const v = item?.Value ?? item?.value;
+      if (v == null || v === '') continue;
+      if (k.includes('balance') || k.includes('wallet')) addBalance = v;
+      else if (k.includes('status')) addStatus = String(v);
+      else if (k.includes('name') || k.includes('owner') || k.includes('customer')) addOwner = String(v);
+    }
+  }
+
+  const ownerName = billObj?.CustomerName || billObj?.customerName || billObj?.ConsumerName || billObj?.AccountHolder || addOwner || '';
+  const rawBal = billObj?.Balance ?? billObj?.WalletBalance ?? billObj?.TagBalance ?? addBalance ?? billObj?.DueAmount ?? billObj?.BillAmount;
+  const tagBalance = rawBal != null && rawBal !== '' && !isNaN(Number(rawBal)) ? Number(rawBal) : null;
+  const tagStatus = billObj?.TagStatus || addStatus || (hasError ? 'Not Found' : 'Active');
+  const isVerified = !hasError && (Boolean(ownerName) || tagBalance !== null);
+
+  return {
+    isVerified,
+    hasError,
+    ownerName: ownerName || 'Vehicle Owner',
+    tagBalance: tagBalance ?? 0.0,
+    tagStatus,
+    errorMessage: String(rawRoot?.ErrorMessage || billObj?.ErrorMessage || rawRoot?.message || '')
+  };
+};
+
 // FASTag Fetch Balance & Tag Details via Cyrus BBPS
 router.post('/fastag/fetch', async (req, res) => {
-  const { vehicleNumber, bankId, operator } = req.body;
+  const { vehicleNumber, bankId, operator, autoDetect } = req.body;
   const cleanVehicle = String(vehicleNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
   if (!cleanVehicle || cleanVehicle.length < 6) {
     return fail(res, 'Please enter a valid Vehicle Registration Number (e.g. DL1RTC3277)', 400);
   }
 
-  const catalogEntry = BILLER_CATALOG[bankId] || Object.values(BILLER_CATALOG).find(b => b.cyrusOp === operator || b.cyrusOp === bankId) || BILLER_CATALOG.airtel_fastag;
+  const userMobile = req.headers['x-user-phone'] || '9990385942';
+  const fastagEntries = Object.entries(BILLER_CATALOG).filter(([, b]) => b.category === 'fastag');
+
+  // If user didn't pick a bank (Paytm-style Vehicle Number only), auto-probe major FASTag banks in parallel
+  if (autoDetect || (!bankId && !operator)) {
+    const probeResults = await Promise.allSettled(
+      fastagEntries.map(async ([id, entry]) => {
+        const cyrusData = await cyrus.fetchBill({
+          operator: entry.cyrusOp,
+          consumerNumber: cleanVehicle,
+          mobile: userMobile
+        });
+        const parsed = parseCyrusFastagResponse(cyrusData);
+        return { id, entry, cyrusData, parsed };
+      })
+    );
+
+    const matched = probeResults
+      .filter(r => r.status === 'fulfilled' && r.value.parsed.isVerified)
+      .map(r => r.value)[0];
+
+    if (matched) {
+      const maxRecharge = Math.max(100, Number((10000 - matched.parsed.tagBalance).toFixed(2)));
+      return success(res, {
+        vehicleNumber: cleanVehicle,
+        bankId: matched.id,
+        bankName: matched.entry.shortName || matched.entry.name,
+        cyrusOp: matched.entry.cyrusOp,
+        ownerName: matched.parsed.ownerName,
+        balance: matched.parsed.tagBalance,
+        minAmount: 100,
+        maxRecharge,
+        tagStatus: matched.parsed.tagStatus,
+        isVerified: true,
+        fetchMessage: 'Live FASTag details fetched',
+        cyrusRaw: matched.cyrusData
+      }, 'Live FASTag details fetched');
+    }
+
+    return fail(res, `Could not auto-detect FASTag bank for ${cleanVehicle}. Please select your FASTag bank from the list and try again.`, 404);
+  }
+
+  const matchedEntryPair = fastagEntries.find(([id, b]) => id === bankId || b.cyrusOp === operator || b.cyrusOp === bankId);
+  const resolvedBankId = matchedEntryPair?.[0] || bankId || 'airtel_fastag';
+  const catalogEntry = matchedEntryPair?.[1] || BILLER_CATALOG.airtel_fastag;
   const opCode = operator || catalogEntry.cyrusOp || 'APBFT';
   const bankName = catalogEntry.shortName || catalogEntry.name || 'FASTag Bank';
 
@@ -1190,35 +1274,29 @@ router.post('/fastag/fetch', async (req, res) => {
     cyrusData = await cyrus.fetchBill({
       operator: opCode,
       consumerNumber: cleanVehicle,
-      mobile: req.headers['x-user-phone'] || '9990385942'
+      mobile: userMobile
     });
   } catch (err) {
     console.warn('[FASTag Fetch Cyrus Error]:', err.message);
   }
 
-  const rawRoot = Array.isArray(cyrusData) ? cyrusData[0] : (cyrusData || {});
-  const billObj = Array.isArray(rawRoot?.data) ? rawRoot.data[0] : (rawRoot?.data || rawRoot || {});
-  const hasCyrusError = String(rawRoot?.Status || rawRoot?.status || '').trim() === '0'
-    || Boolean(rawRoot?.ErrorMessage || billObj?.ErrorMessage);
-  const ownerName = billObj?.CustomerName || billObj?.customerName || billObj?.ConsumerName || billObj?.AccountHolder || 'Vehicle Owner';
-  const rawBal = billObj?.Balance ?? billObj?.WalletBalance ?? billObj?.TagBalance ?? billObj?.DueAmount ?? billObj?.BillAmount;
-  const tagBalance = rawBal != null && !isNaN(Number(rawBal)) ? Number(rawBal) : 0.0;
-  const maxRecharge = Math.max(100, Number((10000 - tagBalance).toFixed(2)));
-  const fetchMessage = hasCyrusError
-    ? String(rawRoot?.ErrorMessage || billObj?.ErrorMessage || 'Could not fetch live FASTag balance from Cyrus')
-    : 'Live FASTag details fetched';
+  const parsed = parseCyrusFastagResponse(cyrusData);
+  const maxRecharge = Math.max(100, Number((10000 - parsed.tagBalance).toFixed(2)));
+  const fetchMessage = parsed.isVerified
+    ? 'Live FASTag details fetched'
+    : (parsed.errorMessage || 'Could not fetch live FASTag balance from Cyrus');
 
   return success(res, {
     vehicleNumber: cleanVehicle,
-    bankId: bankId || 'airtel_fastag',
+    bankId: resolvedBankId,
     bankName,
     cyrusOp: opCode,
-    ownerName,
-    balance: tagBalance,
+    ownerName: parsed.ownerName,
+    balance: parsed.tagBalance,
     minAmount: 100,
     maxRecharge,
-    tagStatus: billObj?.TagStatus || billObj?.Status || 'Active',
-    isVerified: !hasCyrusError && (billObj?.CustomerName || rawBal != null),
+    tagStatus: parsed.tagStatus,
+    isVerified: parsed.isVerified,
     fetchMessage,
     cyrusRaw: cyrusData
   }, fetchMessage);

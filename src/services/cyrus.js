@@ -284,29 +284,72 @@ const executeRecharge = async ({
 const fetchBill = async ({ operator, consumerNumber, mobile }) => {
   const { memberId, pin } = getCredentials();
   const url = `${CYRUS_BASE}/api/BillFetch_Cyrus_BA.aspx`;
+  const op = operator || 'MSEDCL';
+  const cleanConsumer = String(consumerNumber || '').trim();
+  const cleanMobile = mobile ? String(mobile).replace(/[^0-9]/g, '').slice(-10) : '';
 
   try {
-    const formData = new URLSearchParams();
-    formData.append('memberid', memberId);
-    formData.append('pin', pin);
-    formData.append('methodname', 'get_billerinfo');
-    formData.append('operator', operator || 'MSEDCL');
-    formData.append('number', consumerNumber || '');
-    if (mobile) {
-      formData.append('mobile', String(mobile).replace(/[^0-9]/g, '').slice(-10));
-    }
+    // Step 1: get_billerinfo to retrieve exact Request schema for this operator
+    const infoForm = new URLSearchParams();
+    infoForm.append('memberid', memberId);
+    infoForm.append('pin', pin);
+    infoForm.append('methodname', 'get_billerinfo');
+    infoForm.append('operator', op);
 
-    const res = await fetch(url, {
+    const infoRes = await fetch(url, {
       method: 'POST',
-      body: formData,
+      body: infoForm,
       signal: AbortSignal.timeout(15000)
     });
-
-    const text = await res.text();
+    const infoText = await infoRes.text();
+    let infoJson = {};
     try {
-      return JSON.parse(text);
+      infoJson = JSON.parse(infoText);
     } catch {
-      return { Status: '0', ErrorMessage: text || 'Invalid response from Cyrus BBPS' };
+      infoJson = {};
+    }
+
+    const rawReq = Array.isArray(infoJson?.Request) && infoJson.Request.length > 0
+      ? infoJson.Request
+      : [{ Key: 'Vehicle Registration Number', Value: 'Enter Value', isOptional: 'False', data: '' }];
+
+    const filledReq = rawReq.map((item, idx) => {
+      const keyName = String(item?.Key || '');
+      let val = cleanConsumer;
+      if (/mobile/i.test(keyName) && cleanMobile) {
+        val = cleanMobile;
+      } else if (idx > 0 && String(item?.isOptional || '').toLowerCase() === 'true') {
+        val = '';
+      }
+      return {
+        ...item,
+        Value: val
+      };
+    });
+
+    const requestDataPayload = JSON.stringify({ Request: filledReq });
+
+    // Step 2: get_billfetch using the filled RequestData
+    const fetchForm = new URLSearchParams();
+    fetchForm.append('memberid', memberId);
+    fetchForm.append('pin', pin);
+    fetchForm.append('methodname', 'get_billfetch');
+    fetchForm.append('operator', op);
+    fetchForm.append('RequestData', requestDataPayload);
+    fetchForm.append('format', 'json');
+
+    const billRes = await fetch(url, {
+      method: 'POST',
+      body: fetchForm,
+      signal: AbortSignal.timeout(20000)
+    });
+
+    const billText = await billRes.text();
+    console.log(`[Cyrus get_billfetch ${op}]:`, billText.slice(0, 500));
+    try {
+      return JSON.parse(billText);
+    } catch {
+      return { Status: '0', ErrorMessage: billText || 'Invalid response from Cyrus BBPS' };
     }
   } catch (err) {
     console.error('[Cyrus fetchBill Error]:', err.message);
