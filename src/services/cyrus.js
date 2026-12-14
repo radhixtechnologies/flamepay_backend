@@ -329,28 +329,46 @@ const fetchBill = async ({ operator, consumerNumber, mobile }) => {
 
     const requestDataPayload = JSON.stringify({ Request: filledReq });
 
-    // Step 2: get_billfetch using the filled RequestData
-    const fetchForm = new URLSearchParams();
-    fetchForm.append('memberid', memberId);
-    fetchForm.append('pin', pin);
-    fetchForm.append('methodname', 'get_billfetch');
-    fetchForm.append('operator', op);
-    fetchForm.append('RequestData', requestDataPayload);
-    fetchForm.append('format', 'json');
+    const callGetBillFetch = async (authPin, reqPayload) => {
+      const fetchForm = new FormData();
+      fetchForm.append('memberid', memberId);
+      fetchForm.append('pin', authPin);
+      fetchForm.append('methodname', 'get_billfetch');
+      fetchForm.append('operator', op);
+      fetchForm.append('RequestData', reqPayload);
+      fetchForm.append('format', 'json');
 
-    const billRes = await fetch(url, {
-      method: 'POST',
-      body: fetchForm,
-      signal: AbortSignal.timeout(20000)
-    });
+      const billRes = await fetch(url, {
+        method: 'POST',
+        body: fetchForm,
+        signal: AbortSignal.timeout(20000)
+      });
+      const billText = await billRes.text();
+      console.log(`[Cyrus get_billfetch ${op}]:`, billText.slice(0, 500));
+      try {
+        return JSON.parse(billText);
+      } catch {
+        return { Status: '0', ErrorMessage: billText || 'Invalid response from Cyrus BBPS' };
+      }
+    };
 
-    const billText = await billRes.text();
-    console.log(`[Cyrus get_billfetch ${op}]:`, billText.slice(0, 500));
-    try {
-      return JSON.parse(billText);
-    } catch {
-      return { Status: '0', ErrorMessage: billText || 'Invalid response from Cyrus BBPS' };
+    // Step 2: get_billfetch using primary Recharge/BBPS pin
+    let billData = await callGetBillFetch(pin, requestDataPayload);
+
+    // If Cyrus returns Invalid Credientials, retry once with CYRUS_MERCHANT_KEY if configured and different
+    const merchantKey = process.env.CYRUS_MERCHANT_KEY || '';
+    const errTxt = String(billData?.status || billData?.ErrorMessage || '').toLowerCase();
+    if (errTxt.includes('crediential') || errTxt.includes('credential')) {
+      if (merchantKey && merchantKey !== pin) {
+        const retryData = await callGetBillFetch(merchantKey, requestDataPayload);
+        const retryErr = String(retryData?.status || retryData?.ErrorMessage || '').toLowerCase();
+        if (!retryErr.includes('crediential') && !retryErr.includes('credential')) {
+          billData = retryData;
+        }
+      }
     }
+
+    return billData;
   } catch (err) {
     console.error('[Cyrus fetchBill Error]:', err.message);
     return { Status: '0', ErrorMessage: err.message };

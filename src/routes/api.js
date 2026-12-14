@@ -1209,7 +1209,13 @@ const parseCyrusFastagResponse = (cyrusData) => {
     ownerName: ownerName || 'Vehicle Owner',
     tagBalance: tagBalance ?? 0.0,
     tagStatus,
-    errorMessage: String(rawRoot?.ErrorMessage || billObj?.ErrorMessage || rawRoot?.message || '')
+    errorMessage: String(
+      rawRoot?.ErrorMessage
+      || billObj?.ErrorMessage
+      || (hasError ? rawRoot?.status : '')
+      || rawRoot?.message
+      || ''
+    )
   };
 };
 
