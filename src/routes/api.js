@@ -1196,11 +1196,17 @@ router.post('/fastag/fetch', async (req, res) => {
     console.warn('[FASTag Fetch Cyrus Error]:', err.message);
   }
 
-  const billObj = Array.isArray(cyrusData?.data) ? cyrusData.data[0] : (cyrusData?.data || cyrusData || {});
-  const ownerName = billObj?.CustomerName || billObj?.customerName || billObj?.AccountHolder || 'Vehicle Owner';
-  const rawBal = billObj?.Balance ?? billObj?.WalletBalance ?? billObj?.DueAmount ?? billObj?.BillAmount;
+  const rawRoot = Array.isArray(cyrusData) ? cyrusData[0] : (cyrusData || {});
+  const billObj = Array.isArray(rawRoot?.data) ? rawRoot.data[0] : (rawRoot?.data || rawRoot || {});
+  const hasCyrusError = String(rawRoot?.Status || rawRoot?.status || '').trim() === '0'
+    || Boolean(rawRoot?.ErrorMessage || billObj?.ErrorMessage);
+  const ownerName = billObj?.CustomerName || billObj?.customerName || billObj?.ConsumerName || billObj?.AccountHolder || 'Vehicle Owner';
+  const rawBal = billObj?.Balance ?? billObj?.WalletBalance ?? billObj?.TagBalance ?? billObj?.DueAmount ?? billObj?.BillAmount;
   const tagBalance = rawBal != null && !isNaN(Number(rawBal)) ? Number(rawBal) : 0.0;
   const maxRecharge = Math.max(100, Number((10000 - tagBalance).toFixed(2)));
+  const fetchMessage = hasCyrusError
+    ? String(rawRoot?.ErrorMessage || billObj?.ErrorMessage || 'Could not fetch live FASTag balance from Cyrus')
+    : 'Live FASTag details fetched';
 
   return success(res, {
     vehicleNumber: cleanVehicle,
@@ -1212,8 +1218,10 @@ router.post('/fastag/fetch', async (req, res) => {
     minAmount: 100,
     maxRecharge,
     tagStatus: billObj?.TagStatus || billObj?.Status || 'Active',
+    isVerified: !hasCyrusError && (billObj?.CustomerName || rawBal != null),
+    fetchMessage,
     cyrusRaw: cyrusData
-  }, 'FASTag details fetched');
+  }, fetchMessage);
 });
 
 // FASTag Live Recharge via Cyrus Recharge & BBPS

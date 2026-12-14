@@ -116,6 +116,9 @@ const resolveCircleCode = (circleName) => {
 };
 
 const resolveOperatorCode = (operatorName, type = 'mobile') => {
+  if (type === 'fastag' || type === 'bbps' || type === 'bill') {
+    return operatorName ? String(operatorName).trim() : '';
+  }
   if (!operatorName) return type === 'dth' ? 'TSD' : 'JIO';
   const o = String(operatorName).toLowerCase().trim();
   const subMap = OPERATOR_MAP[type] || OPERATOR_MAP.mobile;
@@ -202,7 +205,9 @@ const executeRecharge = async ({
   const circleCode = resolveCircleCode(circle);
   const txn = String(usertx || `FP${Date.now()}`).replace(/[^a-zA-Z0-9]/g, '').slice(0, 24);
   const digits = String(number).replace(/[^0-9]/g, '');
-  const cleanNumber = type === 'mobile' && digits.length >= 10 ? digits.slice(-10) : digits;
+  const cleanNumber = type === 'fastag'
+    ? String(number).toUpperCase().replace(/[^A-Z0-9]/g, '')
+    : (type === 'mobile' && digits.length >= 10 ? digits.slice(-10) : digits);
 
   const url = `${CYRUS_BASE}/services_cyapi/recharge_cyapi.aspx?memberid=${encodeURIComponent(memberId)}&pin=${encodeURIComponent(pin)}&number=${cleanNumber}&operator=${opCode}&circle=${circleCode}&amount=${amount}&usertx=${txn}&format=json&RechargeMode=1`;
 
@@ -276,7 +281,7 @@ const executeRecharge = async ({
 /**
  * Live Bill Fetch via Cyrus
  */
-const fetchBill = async ({ operator, consumerNumber }) => {
+const fetchBill = async ({ operator, consumerNumber, mobile }) => {
   const { memberId, pin } = getCredentials();
   const url = `${CYRUS_BASE}/api/BillFetch_Cyrus_BA.aspx`;
 
@@ -287,6 +292,9 @@ const fetchBill = async ({ operator, consumerNumber }) => {
     formData.append('methodname', 'get_billerinfo');
     formData.append('operator', operator || 'MSEDCL');
     formData.append('number', consumerNumber || '');
+    if (mobile) {
+      formData.append('mobile', String(mobile).replace(/[^0-9]/g, '').slice(-10));
+    }
 
     const res = await fetch(url, {
       method: 'POST',
@@ -294,8 +302,12 @@ const fetchBill = async ({ operator, consumerNumber }) => {
       signal: AbortSignal.timeout(15000)
     });
 
-    const data = await res.json();
-    return data;
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      return { Status: '0', ErrorMessage: text || 'Invalid response from Cyrus BBPS' };
+    }
   } catch (err) {
     console.error('[Cyrus fetchBill Error]:', err.message);
     return { Status: '0', ErrorMessage: err.message };
