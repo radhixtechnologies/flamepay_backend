@@ -58,6 +58,9 @@ app.get('/admin/*', (req, res) => {
 app.get(['/privacy-policy', '/privacy-policy.html', '/privacy'], (req, res) => {
   res.sendFile(path.join(__dirname, 'public/privacy-policy.html'));
 });
+app.get(['/delete-account', '/delete-account.html', '/account-deletion'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'public/delete-account.html'));
+});
 
 // Clean URLs & Page Routing for Official Website
 app.get('*', (req, res, next) => {

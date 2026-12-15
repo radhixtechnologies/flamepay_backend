@@ -143,6 +143,36 @@ router.post('/auth/send-otp', async (req, res) => {
   }, `OTP sent successfully to +91 ${result.phone}`);
 });
 
+router.post('/account/delete-request', async (req, res) => {
+  const { phone, email, reason } = req.body || {};
+  const digits = normalizeTenDigits(phone);
+  if (!digits || digits.length < 10) {
+    return fail(res, 'Please enter a valid 10-digit registered mobile number.', 400);
+  }
+  const ticketId = 'DEL_' + Date.now().toString().slice(-8);
+  const user = await db.findUserLive(digits);
+  if (user) {
+    user.deletionRequestedAt = new Date().toISOString();
+    user.deletionReason = String(reason || 'User requested via delete-account page');
+    await db.syncUser(user);
+  }
+  db.supportTickets = db.supportTickets || [];
+  db.supportTickets.unshift({
+    id: ticketId,
+    type: 'account_deletion',
+    phone: '+91 ' + digits,
+    email: email || (user ? user.email : ''),
+    reason: String(reason || 'User requested via web'),
+    status: 'pending',
+    createdAt: new Date().toISOString()
+  });
+  return success(res, {
+    ticketId,
+    phone: '+91 ' + digits,
+    estimatedDays: 7
+  }, `Account deletion request (${ticketId}) received. Your Flame Pay account and personal data will be deleted within 7 working days.`);
+});
+
 router.post('/auth/verify-otp', async (req, res) => {
   const { phone, otp } = req.body;
   if (!phone) return fail(res, 'Phone number is required.', 400);
