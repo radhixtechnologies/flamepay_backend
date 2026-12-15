@@ -115,9 +115,21 @@ const getAuthenticatedUser = (req) => {
 };
 
 // --- AUTH (Powered by Live Fast2SMS Dynamic DLT OTP) ---
+const PLAY_REVIEW_PHONE = '9876543210';
+const PLAY_REVIEW_OTP = '123456';
+const normalizeTenDigits = (raw) => String(raw || '').replace(/[^0-9]/g, '').slice(-10);
+
 router.post('/auth/send-otp', async (req, res) => {
   const { phone } = req.body;
   if (!phone) return fail(res, 'Phone number is required.', 400);
+
+  if (normalizeTenDigits(phone) === PLAY_REVIEW_PHONE) {
+    return success(res, {
+      phone: PLAY_REVIEW_PHONE,
+      requestId: 'PLAY_REVIEW_DEMO',
+      expiresInSeconds: 300
+    }, `OTP sent successfully to +91 ${PLAY_REVIEW_PHONE}`);
+  }
 
   const result = await fast2sms.sendOtp(phone);
   if (!result.success) {
@@ -136,7 +148,13 @@ router.post('/auth/verify-otp', async (req, res) => {
   if (!phone) return fail(res, 'Phone number is required.', 400);
   if (!otp) return fail(res, 'OTP is required.', 400);
 
-  const verification = await fast2sms.verifyOtp(phone, otp);
+  const isPlayReview = normalizeTenDigits(phone) === PLAY_REVIEW_PHONE;
+  const verification = isPlayReview
+    ? (String(otp).trim() === PLAY_REVIEW_OTP
+        ? { success: true, phone: PLAY_REVIEW_PHONE }
+        : { success: false, error: 'Invalid or expired OTP.', statusCode: 400 })
+    : await fast2sms.verifyOtp(phone, otp);
+
   if (!verification.success) {
     return fail(res, verification.error || 'Invalid or expired OTP.', verification.statusCode || 400);
   }
@@ -146,14 +164,14 @@ router.post('/auth/verify-otp', async (req, res) => {
   let isNewUser = false;
 
   if (!user) {
-    isNewUser = true;
+    isNewUser = !isPlayReview;
     user = {
-      id: 'FP_USER_' + Date.now().toString().slice(-6),
-      name: 'New FlamePay User',
+      id: isPlayReview ? 'FP_USER_REVIEWER' : ('FP_USER_' + Date.now().toString().slice(-6)),
+      name: isPlayReview ? 'Google Play Reviewer' : 'New FlamePay User',
       phone: '+91 ' + cleanPhone,
-      email: '',
+      email: isPlayReview ? 'reviewer@flamepay.in' : '',
       isVip: false,
-      kycStatus: 'pending',
+      kycStatus: isPlayReview ? 'verified' : 'pending',
       walletBalance: 0.0,
       cibilScore: null,
       monthlyLimit: 50000.00,
