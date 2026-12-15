@@ -2758,7 +2758,9 @@ router.post('/insurance/inquiry', handleInsuranceApply);
 // =========================================================================
 const handleCyrusInsuranceLaunch = (req, res) => {
   const user = getAuthenticatedUser(req);
-  const outletId = String(req.query.outletId || req.body?.outletId || user.id || 'FP_USER_GUEST').trim();
+  const rawOutlet = String(req.query.outletId || req.body?.outletId || user.id || 'FPUSER178923').replace(/[^A-Za-z0-9]/g, '');
+  // GIBL requires Retailer Id (urc / OutletID) to be strictly 10 to 15 alphanumeric characters
+  const outletId = (rawOutlet.length >= 10 ? rawOutlet : `FP${rawOutlet}178923`).slice(0, 15).padEnd(10, '0');
   const referenceId = String(req.query.referenceId || req.body?.referenceId || `FPINS${Date.now()}`).trim();
   const launchUrl = cyrus.buildInsuranceLaunchUrl({ outletId, referenceId });
 
