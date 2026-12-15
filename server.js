@@ -54,6 +54,11 @@ app.get('/admin/*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public/admin.html'));
 });
 
+// Public Legal / Privacy Policy URLs (work on both flamepay.in and admin.flamepay.in)
+app.get(['/privacy-policy', '/privacy-policy.html', '/privacy'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'public/privacy-policy.html'));
+});
+
 // Clean URLs & Page Routing for Official Website
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api') || req.path.startsWith('/health')) {
