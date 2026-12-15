@@ -1225,8 +1225,10 @@ router.get('/fastag/banks', async (req, res) => {
 const parseCyrusFastagResponse = (cyrusData) => {
   const rawRoot = Array.isArray(cyrusData) ? cyrusData[0] : (cyrusData || {});
   const billObj = Array.isArray(rawRoot?.data) ? rawRoot.data[0] : (rawRoot?.data || rawRoot || {});
-  const rootStatus = String(rawRoot?.Status ?? rawRoot?.status ?? rawRoot?.statuscode ?? '').toLowerCase().trim();
-  const hasError = rootStatus === '0' || rootStatus === 'err' || rootStatus === 'error' || rootStatus === 'failure'
+  const rootStatus = String(rawRoot?.Status ?? rawRoot?.status ?? '').toLowerCase().trim();
+  const rootCode = String(rawRoot?.statuscode ?? '').toLowerCase().trim();
+  const hasError = rootStatus === '0' || rootCode === 'err' || rootStatus === 'err' || rootStatus === 'error'
+    || rootStatus === 'failure' || rootStatus.includes('invalid') || rootStatus.includes('fail')
     || Boolean(rawRoot?.ErrorMessage || billObj?.ErrorMessage);
 
   // Some Cyrus BBPS billers return balance/status inside AdditionalInfo array [{ Key, Value }]
