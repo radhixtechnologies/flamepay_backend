@@ -1187,7 +1187,19 @@ const BILLER_CATALOG = {
   iob_fastag: { name: 'IOB Fastag', shortName: 'IOB Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IOBFT' },
   uco_fastag: { name: 'UCO Bank Fastag', shortName: 'UCO Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'UCOBFT' },
   karnataka_fastag: { name: 'Karnataka Bank Fastag', shortName: 'Karnataka Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND10937' },
-  jk_fastag: { name: 'Jammu and Kashmir Bank Fastag', shortName: 'J&K Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'JaKBF' }
+  jk_fastag: { name: 'Jammu and Kashmir Bank Fastag', shortName: 'J&K Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'JaKBF' },
+  canara_fastag: { name: 'Canara Bank Fastag', shortName: 'Canara Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11400' },
+  au_fastag: { name: 'AU Bank Fastag', shortName: 'AU Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11421' },
+  yes_fastag: { name: 'Yes Bank FASTag', shortName: 'Yes Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND12340' },
+  bajaj_fastag: { name: 'Bajaj Pay FASTag', shortName: 'Bajaj Pay', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND12276' },
+  union_fastag: { name: 'Union Bank of India FASTag', shortName: 'Union Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11272' },
+  indian_bank_fastag: { name: 'Indian Bank Fastag Recharge', shortName: 'Indian Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11194' },
+  bom_fastag: { name: 'Bank of Maharashtra FASTag', shortName: 'Bank of Maharashtra', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11235' },
+  livquik_fastag: { name: 'LivQuik Technology India Private Limited', shortName: 'LivQuik FASTag', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11254' },
+  bandhan_fastag: { name: 'Bandhan Bank Fastag', shortName: 'Bandhan Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11595' },
+  sib_fastag: { name: 'South Indian Bank Fastag', shortName: 'South Indian Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND29185' },
+  blackbuck_fastag: { name: 'BlackBuck FASTag (TZF Logistics)', shortName: 'BlackBuck FASTag', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND29933' },
+  cub_fastag: { name: 'CUB FASTag', shortName: 'CUB FASTag', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND30062' }
 };
 
 // Live FASTag Banks from Cyrus GetOperator.aspx (fallback to BILLER_CATALOG)
@@ -1293,10 +1305,33 @@ router.post('/fastag/fetch', async (req, res) => {
   const userMobile = req.headers['x-user-phone'] || '9990385942';
   const fastagEntries = Object.entries(BILLER_CATALOG).filter(([, b]) => b.category === 'fastag');
 
-  // If user didn't pick a bank (Paytm-style Vehicle Number only), auto-probe major FASTag banks in parallel
+  // If user didn't pick a bank (Paytm-style Vehicle Number only), auto-probe ALL live Cyrus FASTag banks in parallel
   if (autoDetect || (!bankId && !operator)) {
+    const probeMap = new Map();
+    for (const [id, entry] of fastagEntries) {
+      if (entry.cyrusOp && !probeMap.has(entry.cyrusOp)) {
+        probeMap.set(entry.cyrusOp, { id, entry });
+      }
+    }
+    try {
+      const opResp = await cyrus.getOperators();
+      const groups = Array.isArray(opResp) ? opResp[0]?.data : opResp?.data;
+      const ftGroup = Array.isArray(groups)
+        ? groups.find(g => String(g?.ServiceTypeName || '').toLowerCase().includes('fastag'))
+        : null;
+      if (ftGroup && Array.isArray(ftGroup.data)) {
+        for (const item of ftGroup.data) {
+          const code = String(item?.OperatorCode || '').trim();
+          const name = String(item?.OperatorName || '').trim();
+          if (code && !probeMap.has(code)) {
+            probeMap.set(code, { id: code, entry: { name, shortName: name, cyrusOp: code } });
+          }
+        }
+      }
+    } catch (_) {}
+
     const probeResults = await Promise.allSettled(
-      fastagEntries.map(async ([id, entry]) => {
+      Array.from(probeMap.values()).map(async ({ id, entry }) => {
         const cyrusData = await cyrus.fetchBill({
           operator: entry.cyrusOp,
           consumerNumber: cleanVehicle,
@@ -1491,9 +1526,30 @@ router.post('/fastag/recharge', async (req, res) => {
 });
 
 // Route to fetch billers/operators by category
-router.get('/bills/operators', (req, res) => {
+const CYRUS_CATEGORY_MAP = {
+  electricity: 'electricity',
+  water: 'water',
+  gas: 'gas',
+  broadband: 'broadband',
+  landline: 'landline',
+  emi: 'loan repayment',
+  loan_emi: 'loan repayment',
+  mobile_postpaid: 'postpaid',
+  insurance: 'insurance',
+  insurance_premium: 'insurance',
+  fastag: 'fastag',
+  cable_tv: 'cable',
+  gas_cylinder: 'lpg',
+  municipal_tax: 'municipal',
+  education: 'education',
+  hospital: 'hospital',
+  subscription: 'subscription',
+  rental: 'rental'
+};
+
+router.get('/bills/operators', async (req, res) => {
   const category = req.query.category || req.query.type;
-  const list = Object.entries(BILLER_CATALOG)
+  const catalogList = Object.entries(BILLER_CATALOG)
     .filter(([_, b]) => {
       if (!category) return true;
       if (category === 'emi' || category === 'loan_emi') return b.category === 'emi' || b.category === 'loan_emi';
@@ -1505,9 +1561,42 @@ router.get('/bills/operators', (req, res) => {
       name: b.name,
       type: b.category,
       category: b.category,
+      cyrusOp: b.cyrusOp,
       minAmount: b.defaultAmount || 100,
     }));
-  success(res, list);
+
+  const seenOps = new Set(catalogList.map(i => String(i.cyrusOp || '').toUpperCase()));
+  try {
+    const opResp = await cyrus.getOperators();
+    const groups = Array.isArray(opResp) ? opResp[0]?.data : opResp?.data;
+    if (Array.isArray(groups)) {
+      const targetKeyword = category ? (CYRUS_CATEGORY_MAP[category] || String(category).toLowerCase()) : '';
+      for (const grp of groups) {
+        const svc = String(grp?.ServiceTypeName || '').toLowerCase();
+        if (targetKeyword && !svc.includes(targetKeyword)) continue;
+        if (!Array.isArray(grp?.data)) continue;
+        for (const item of grp.data) {
+          const code = String(item?.OperatorCode || '').trim();
+          const name = String(item?.OperatorName || '').trim();
+          if (code && !seenOps.has(code.toUpperCase())) {
+            seenOps.add(code.toUpperCase());
+            catalogList.push({
+              id: code,
+              name,
+              type: category || svc,
+              category: category || svc,
+              cyrusOp: code,
+              minAmount: 100
+            });
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[bills/operators GetOperator Fallback]:', err.message);
+  }
+
+  success(res, catalogList);
 });
 
 // Live Bill Fetch with Cyrus Integration & Complete BillFetchModel mapping (No mock/dummy fallback)
@@ -1520,7 +1609,8 @@ router.post('/bills/fetch', async (req, res) => {
   const cleanNum = String(num).trim();
   const targetId = billerId || operator || 'tata_power_delhi';
   const billerInfo = BILLER_CATALOG[targetId] || {
-    name: targetId.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
+    name: targetId,
+    cyrusOp: targetId,
     category: 'electricity'
   };
 
