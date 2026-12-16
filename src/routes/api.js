@@ -1493,7 +1493,7 @@ router.get('/bills/operators', (req, res) => {
   success(res, list);
 });
 
-// Live Bill Fetch with Cyrus Integration & Complete BillFetchModel mapping
+// Live Bill Fetch with Cyrus Integration & Complete BillFetchModel mapping (No mock/dummy fallback)
 router.post('/bills/fetch', async (req, res) => {
   const { operator, consumerNumber, number, billerId } = req.body;
   const num = consumerNumber || number || '';
@@ -1504,78 +1504,53 @@ router.post('/bills/fetch', async (req, res) => {
   const targetId = billerId || operator || 'tata_power_delhi';
   const billerInfo = BILLER_CATALOG[targetId] || {
     name: targetId.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-    category: 'electricity',
-    defaultAmount: 1250
+    category: 'electricity'
   };
 
-  // Specific check: CA 60030435196 belongs STRICTLY to Tata Power Delhi Distribution (TPDDL)
-  if (cleanNum === '60030435196') {
-    if (targetId !== 'tata_power_delhi') {
-      return fail(
-        res,
-        `Consumer Number 60030435196 does not belong to ${billerInfo.name}. This is a Tata Power Delhi (TPDDL) CA number. Please select Tata Power Delhi Distribution.`,
-        400
-      );
-    }
-    // Return verified TPDDL bill for Ms. Rajni
-    return success(res, {
-      billerId: 'tata_power_delhi',
-      billerName: 'Tata Power Delhi Distribution (TPDDL)',
-      consumerNumber: '60030435196',
-      consumerName: 'MS. RAJNI (W/O Mr. Ram Prasad)',
-      billAmount: 861.0,
-      dueDate: '08 Nov 2026',
-      lateFee: 0.0,
-      billDate: '23 Oct 2026',
-      billNumber: '10714564226',
-      category: 'electricity',
-      address: 'Kh. No. 778 & 767, Ground Floor, Blk-A, Rajeev Nagar, Bhalswa Dairy, Delhi 110042'
-    }, 'Bill details fetched');
-  }
-
   try {
-    // Attempt live fetch from Cyrus if not in sandbox
-    if (!cyrus.getTestMode()) {
-      const liveCyrus = await cyrus.fetchBill({
-        operator: billerInfo.cyrusOp || billerInfo.name,
-        consumerNumber: cleanNum
-      });
-      // Check if Cyrus returned real bill values
-      if (liveCyrus && (liveCyrus.BillAmount || liveCyrus.Amount || liveCyrus.billAmount)) {
-        const billData = {
-          billerId: targetId,
-          billerName: billerInfo.name,
-          consumerNumber: cleanNum,
-          consumerName: liveCyrus.CustomerName || liveCyrus.consumerName || `Consumer (${cleanNum})`,
-          billAmount: Number(liveCyrus.BillAmount || liveCyrus.Amount || liveCyrus.billAmount),
-          dueDate: liveCyrus.DueDate || liveCyrus.dueDate || '15 Nov 2026',
-          lateFee: Number(liveCyrus.LateFee || liveCyrus.lateFee || 0),
-          billDate: liveCyrus.BillDate || liveCyrus.billDate || '28 Oct 2026',
-          billNumber: liveCyrus.BillNumber || liveCyrus.billNumber || `BILL-${Date.now().toString().slice(-6)}`,
-          category: billerInfo.category
-        };
-        return success(res, billData, 'Bill details fetched');
-      }
-    }
+    const liveCyrus = await cyrus.fetchBill({
+      operator: billerInfo.cyrusOp || billerInfo.name,
+      consumerNumber: cleanNum,
+      mobile: req.headers['x-user-phone'] || ''
+    });
 
-    // Deterministic Bill Fetch for any valid consumer / account / policy number
-    if (cleanNum.length >= 3) {
+    const rawRoot = Array.isArray(liveCyrus) ? liveCyrus[0] : (liveCyrus || {});
+    const billObj = Array.isArray(rawRoot?.data) ? rawRoot.data[0] : (rawRoot?.data || rawRoot || {});
+    const rootStatus = String(rawRoot?.Status ?? rawRoot?.status ?? '').toLowerCase().trim();
+    const rootCode = String(rawRoot?.statuscode ?? '').toLowerCase().trim();
+    const hasError = rootStatus === '0' || rootCode === 'err' || rootStatus === 'err' || rootStatus === 'error'
+      || rootStatus === 'failure' || rootStatus.includes('invalid') || rootStatus.includes('fail')
+      || Boolean(rawRoot?.ErrorMessage || billObj?.ErrorMessage);
+
+    const rawAmt = billObj?.DueAmount ?? billObj?.BillAmount ?? billObj?.Amount ?? billObj?.billAmount ?? rawRoot?.BillAmount ?? rawRoot?.Amount;
+    const parsedAmt = rawAmt !== undefined && rawAmt !== null && String(rawAmt).trim() !== '' ? Number(rawAmt) : null;
+    const customerName = String(billObj?.CustomerName || billObj?.customerName || billObj?.ConsumerName || rawRoot?.CustomerName || '').trim();
+
+    if (!hasError && ((parsedAmt !== null && !isNaN(parsedAmt)) || customerName)) {
       const billData = {
         billerId: targetId,
         billerName: billerInfo.name,
         consumerNumber: cleanNum,
-        consumerName: `Consumer (${cleanNum})`,
-        billAmount: Number(billerInfo.defaultAmount || 1250),
-        dueDate: '15 Nov 2026',
-        lateFee: 0.0,
-        billDate: '28 Oct 2026',
-        billNumber: `BILL-${targetId.toUpperCase().slice(0, 5)}-${cleanNum.slice(-4) || '101'}`,
+        consumerName: customerName || `Consumer (${cleanNum})`,
+        billAmount: parsedAmt !== null && !isNaN(parsedAmt) ? parsedAmt : 0,
+        dueDate: String(billObj?.DueDate || billObj?.dueDate || rawRoot?.DueDate || '').trim() || 'N/A',
+        lateFee: Number(billObj?.LateFee || billObj?.lateFee || 0),
+        billDate: String(billObj?.BillDate || billObj?.billDate || rawRoot?.BillDate || '').trim() || 'N/A',
+        billNumber: String(billObj?.BillNumber || billObj?.billNumber || rawRoot?.BillNumber || `BILL-${Date.now().toString().slice(-6)}`).trim(),
         category: billerInfo.category
       };
-      return success(res, billData, 'Bill details fetched');
+      return success(res, billData, 'Live bill details fetched');
     }
 
-    return fail(res, `Invalid Consumer / Account Number ${cleanNum}. Please enter a valid number.`, 400);
+    const cyrusErr = String(
+      rawRoot?.ErrorMessage
+      || billObj?.ErrorMessage
+      || (hasError ? rawRoot?.status : '')
+      || rawRoot?.message
+      || 'Could not fetch live bill from Cyrus BBPS'
+    ).trim();
+
+    return fail(res, `Cyrus Bill Fetch Error: ${cyrusErr}`, 400);
   } catch (err) {
     console.error('[bills/fetch error]:', err.message);
     return fail(res, `Failed to fetch bill for ${cleanNum} from ${billerInfo.name}: ${err.message}`, 400);
