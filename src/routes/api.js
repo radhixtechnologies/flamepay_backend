@@ -1169,12 +1169,13 @@ const BILLER_CATALOG = {
   bharat_gas: { name: 'Bharat Gas (BPCL)', category: 'gas_cylinder', defaultAmount: 903, cyrusOp: 'BHARATGAS' },
   hp_gas: { name: 'HP Gas (HPCL)', category: 'gas_cylinder', defaultAmount: 903, cyrusOp: 'HPGAS' },
 
-  // --- FASTag Banks (Exact Cyrus GetOperator.aspx ServiceTypeName: "Fastag Recharge") ---
+  // --- FASTag Banks (Exact Cyrus GetOperator.aspx ServiceTypeName: "Fastag") ---
   idfc_fastag: { name: 'IDFC FIRST Bank - FasTag', shortName: 'IDFC First Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IFB-F' },
-  icici_fastag: { name: 'ICICI Bank Fastag', shortName: 'ICICI Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'ICICIFT' },
+  icici_fastag: { name: 'ICICI Bank Fastag', shortName: 'ICICI Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11008' },
   hdfc_fastag: { name: 'HDFC Bank - Fastag', shortName: 'HDFC Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'HB-F' },
   airtel_fastag: { name: 'Airtel Payments Bank NETC FASTag', shortName: 'Airtel Payments Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'APBFT' },
-  axis_fastag: { name: 'Axis Bank FASTag', shortName: 'Axis Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11004' },
+  axis_fastag: { name: 'Axis Bank FASTag', shortName: 'Axis Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'AXISFT' },
+  sbi_fastag: { name: 'State Bank of India - NETC FASTag', shortName: 'SBI Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11011' },
   kotak_fastag: { name: 'Kotak Mahindra Bank - Fastag', shortName: 'Kotak Mahindra Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'KMB-F' },
   indusind_fastag: { name: 'IndusInd Bank FASTag', shortName: 'IndusInd Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'INDUSFT' },
   paytm_fastag: { name: 'Paytm Payments Bank FASTag', shortName: 'Paytm Payments Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'PAYTMFT' },
@@ -1182,7 +1183,7 @@ const BILLER_CATALOG = {
   bob_fastag: { name: 'Bank of Baroda - Fastag', shortName: 'Bank of Baroda', category: 'fastag', defaultAmount: 500, cyrusOp: 'BOBFSTG' },
   equitas_fastag: { name: 'Equitas FASTag Recharge', shortName: 'Equitas Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'EFR' },
   federal_fastag: { name: 'Federal Bank - FASTag', shortName: 'Federal Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11007' },
-  idbi_fastag: { name: 'IDBI Bank Fastag', shortName: 'IDBI Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND11002' },
+  idbi_fastag: { name: 'IDBI Bank Fastag', shortName: 'IDBI Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IDBIFT' },
   iob_fastag: { name: 'IOB Fastag', shortName: 'IOB Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IOBFT' },
   uco_fastag: { name: 'UCO Bank Fastag', shortName: 'UCO Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'UCOBFT' },
   karnataka_fastag: { name: 'Karnataka Bank Fastag', shortName: 'Karnataka Bank', category: 'fastag', defaultAmount: 500, cyrusOp: 'IND10937' },
@@ -1247,17 +1248,29 @@ const parseCyrusFastagResponse = (cyrusData) => {
     }
   }
 
+  const firstNum = (...vals) => {
+    for (const v of vals) {
+      if (v !== undefined && v !== null && String(v).trim() !== '' && !isNaN(Number(v))) {
+        return Number(v);
+      }
+    }
+    return null;
+  };
+
   const ownerName = billObj?.CustomerName || billObj?.customerName || billObj?.ConsumerName || billObj?.AccountHolder || addOwner || '';
-  const rawBal = billObj?.Balance ?? billObj?.WalletBalance ?? billObj?.TagBalance ?? addBalance ?? billObj?.DueAmount ?? billObj?.BillAmount;
-  const tagBalance = rawBal != null && rawBal !== '' && !isNaN(Number(rawBal)) ? Number(rawBal) : null;
+  const walletBal = firstNum(billObj?.Balance, billObj?.WalletBalance, billObj?.TagBalance, addBalance);
+  const dueAmt = firstNum(billObj?.DueAmount, billObj?.BillAmount);
+  const tagBalance = walletBal ?? dueAmt ?? 0.0;
   const tagStatus = billObj?.TagStatus || addStatus || (hasError ? 'Not Found' : 'Active');
-  const isVerified = !hasError && (Boolean(ownerName) || tagBalance !== null);
+  const isVerified = !hasError && (Boolean(ownerName) || walletBal !== null || dueAmt !== null);
 
   return {
     isVerified,
     hasError,
+    hasWalletBalance: walletBal !== null,
+    dueAmount: dueAmt ?? 0.0,
     ownerName: ownerName || 'Vehicle Owner',
-    tagBalance: tagBalance ?? 0.0,
+    tagBalance,
     tagStatus,
     errorMessage: String(
       rawRoot?.ErrorMessage
@@ -1307,6 +1320,8 @@ router.post('/fastag/fetch', async (req, res) => {
         cyrusOp: matched.entry.cyrusOp,
         ownerName: matched.parsed.ownerName,
         balance: matched.parsed.tagBalance,
+        hasWalletBalance: matched.parsed.hasWalletBalance,
+        dueAmount: matched.parsed.dueAmount,
         minAmount: 100,
         maxRecharge,
         tagStatus: matched.parsed.tagStatus,
@@ -1349,6 +1364,8 @@ router.post('/fastag/fetch', async (req, res) => {
     cyrusOp: opCode,
     ownerName: parsed.ownerName,
     balance: parsed.tagBalance,
+    hasWalletBalance: parsed.hasWalletBalance,
+    dueAmount: parsed.dueAmount,
     minAmount: 100,
     maxRecharge,
     tagStatus: parsed.tagStatus,
