@@ -1013,109 +1013,109 @@ router.get('/bills/categories', (req, res) => success(res, db.billCategories));
 
 const BILLER_CATALOG = {
   // --- Delhi ---
-  tata_power_delhi: { name: 'Tata Power Delhi Distribution (TPDDL)', category: 'electricity', defaultAmount: 1450, cyrusOp: 'TPDDL' },
-  bses_rajdhani: { name: 'BSES Rajdhani Power Limited (BRPL Delhi)', category: 'electricity', defaultAmount: 1820, cyrusOp: 'BRPL' },
-  bses_yamuna: { name: 'BSES Yamuna Power Limited (BYPL Delhi)', category: 'electricity', defaultAmount: 1250, cyrusOp: 'BYPL' },
-  ndmc_delhi: { name: 'New Delhi Municipal Council (NDMC Electricity)', category: 'electricity', defaultAmount: 1550, cyrusOp: 'NDMC' },
+  tata_power_delhi: { name: 'Tata Power Delhi Distribution (TPDDL)', category: 'electricity', defaultAmount: 1450, cyrusOp: 'TPD' },
+  bses_rajdhani: { name: 'BSES Rajdhani Power Limited (BRPL Delhi)', category: 'electricity', defaultAmount: 1820, cyrusOp: 'BRP' },
+  bses_yamuna: { name: 'BSES Yamuna Power Limited (BYPL Delhi)', category: 'electricity', defaultAmount: 1250, cyrusOp: 'BYP' },
+  ndmc_delhi: { name: 'New Delhi Municipal Council (NDMC Electricity)', category: 'electricity', defaultAmount: 1550, cyrusOp: 'NME' },
 
   // --- Maharashtra & Mumbai ---
-  adani_mumbai: { name: 'Adani Electricity Mumbai Limited', category: 'electricity', defaultAmount: 2150, cyrusOp: 'ADANI' },
-  tata_power_mumbai: { name: 'Tata Power Mumbai Distribution', category: 'electricity', defaultAmount: 1980, cyrusOp: 'TPMUMBAI' },
-  best_mumbai: { name: 'BEST Undertaking Mumbai', category: 'electricity', defaultAmount: 1350, cyrusOp: 'BEST' },
+  adani_mumbai: { name: 'Adani Electricity Mumbai Limited', category: 'electricity', defaultAmount: 2150, cyrusOp: 'AME' },
+  tata_power_mumbai: { name: 'Tata Power Mumbai Distribution', category: 'electricity', defaultAmount: 1980, cyrusOp: 'TME' },
+  best_mumbai: { name: 'BEST Undertaking Mumbai', category: 'electricity', defaultAmount: 1350, cyrusOp: 'BEMUM' },
   mseb: { name: 'Mahavitaran (MSEDCL Maharashtra State)', category: 'electricity', defaultAmount: 1640, cyrusOp: 'MSEDCL' },
 
   // --- Uttar Pradesh ---
   uppcl_urban: { name: 'UPPCL (Urban Electricity Uttar Pradesh)', category: 'electricity', defaultAmount: 980, cyrusOp: 'UPPCL' },
-  uppcl_rural: { name: 'UPPCL (Rural Electricity Uttar Pradesh)', category: 'electricity', defaultAmount: 750, cyrusOp: 'UPPCL' },
+  uppcl_rural: { name: 'UPPCL (Rural Electricity Uttar Pradesh)', category: 'electricity', defaultAmount: 750, cyrusOp: 'URE' },
   npcl_noida: { name: 'Noida Power Company Limited (NPCL)', category: 'electricity', defaultAmount: 1650, cyrusOp: 'NPCL' },
-  torrent_power_agra: { name: 'Torrent Power (Agra)', category: 'electricity', defaultAmount: 1420, cyrusOp: 'TORRENTAGRA' },
+  torrent_power_agra: { name: 'Torrent Power (Agra)', category: 'electricity', defaultAmount: 1420, cyrusOp: 'TP' },
 
   // --- Haryana & Punjab ---
-  dhbvn_haryana: { name: 'Dakshin Haryana Bijli Vitran Nigam (DHBVN)', category: 'electricity', defaultAmount: 1850, cyrusOp: 'DHBVN' },
-  uhbvn_haryana: { name: 'Uttar Haryana Bijli Vitran Nigam (UHBVN)', category: 'electricity', defaultAmount: 1720, cyrusOp: 'UHBVN' },
+  dhbvn_haryana: { name: 'Dakshin Haryana Bijli Vitran Nigam (DHBVN)', category: 'electricity', defaultAmount: 1850, cyrusOp: 'DHE' },
+  uhbvn_haryana: { name: 'Uttar Haryana Bijli Vitran Nigam (UHBVN)', category: 'electricity', defaultAmount: 1720, cyrusOp: 'UHBV' },
   pspcl_punjab: { name: 'Punjab State Power Corporation (PSPCL)', category: 'electricity', defaultAmount: 1390, cyrusOp: 'PSPCL' },
 
   // --- Rajasthan ---
   jvvnl_jaipur: { name: 'Jaipur Vidyut Vitran Nigam (JVVNL)', category: 'electricity', defaultAmount: 1250, cyrusOp: 'JVVNL' },
-  jdvvnl_jodhpur: { name: 'Jodhpur Vidyut Vitran Nigam (JDVVNL)', category: 'electricity', defaultAmount: 1180, cyrusOp: 'JDVVNL' },
-  avvnl_ajmer: { name: 'Ajmer Vidyut Vitran Nigam (AVVNL)', category: 'electricity', defaultAmount: 1220, cyrusOp: 'AVVNL' },
+  jdvvnl_jodhpur: { name: 'Jodhpur Vidyut Vitran Nigam (JDVVNL)', category: 'electricity', defaultAmount: 1180, cyrusOp: 'JOVVNL' },
+  avvnl_ajmer: { name: 'Ajmer Vidyut Vitran Nigam (AVVNL)', category: 'electricity', defaultAmount: 1220, cyrusOp: 'AVVN' },
 
   // --- Gujarat ---
-  torrent_power_gujarat: { name: 'Torrent Power (Ahmedabad / Surat / Gandhinagar)', category: 'electricity', defaultAmount: 1950, cyrusOp: 'TORRENTGUJ' },
-  ugvcl_gujarat: { name: 'Uttar Gujarat Vij Company (UGVCL)', category: 'electricity', defaultAmount: 1100, cyrusOp: 'UGVCL' },
-  dgvcl_gujarat: { name: 'Dakshin Gujarat Vij Company (DGVCL)', category: 'electricity', defaultAmount: 1250, cyrusOp: 'DGVCL' },
-  mgvcl_gujarat: { name: 'Madhya Gujarat Vij Company (MGVCL)', category: 'electricity', defaultAmount: 1150, cyrusOp: 'MGVCL' },
-  pgvcl_gujarat: { name: 'Paschim Gujarat Vij Company (PGVCL)', category: 'electricity', defaultAmount: 1300, cyrusOp: 'PGVCL' },
+  torrent_power_gujarat: { name: 'Torrent Power (Ahmedabad / Surat / Gandhinagar)', category: 'electricity', defaultAmount: 1950, cyrusOp: 'TP' },
+  ugvcl_gujarat: { name: 'Uttar Gujarat Vij Company (UGVCL)', category: 'electricity', defaultAmount: 1100, cyrusOp: 'UGVC' },
+  dgvcl_gujarat: { name: 'Dakshin Gujarat Vij Company (DGVCL)', category: 'electricity', defaultAmount: 1250, cyrusOp: 'DGVC' },
+  mgvcl_gujarat: { name: 'Madhya Gujarat Vij Company (MGVCL)', category: 'electricity', defaultAmount: 1150, cyrusOp: 'MGVC' },
+  pgvcl_gujarat: { name: 'Paschim Gujarat Vij Company (PGVCL)', category: 'electricity', defaultAmount: 1300, cyrusOp: 'PGVC' },
 
   // --- Karnataka ---
   bescom: { name: 'Bangalore Electricity Supply Company (BESCOM)', category: 'electricity', defaultAmount: 1100, cyrusOp: 'BESCOM' },
-  hescom: { name: 'Hubli Electricity Supply (HESCOM)', category: 'electricity', defaultAmount: 920, cyrusOp: 'HESCOM' },
-  mescom: { name: 'Mangalore Electricity Supply (MESCOM)', category: 'electricity', defaultAmount: 980, cyrusOp: 'MESCOM' },
+  hescom: { name: 'Hubli Electricity Supply (HESCOM)', category: 'electricity', defaultAmount: 920, cyrusOp: 'HKE' },
+  mescom: { name: 'Mangalore Electricity Supply (MESCOM)', category: 'electricity', defaultAmount: 980, cyrusOp: 'MSE' },
 
   // --- Madhya Pradesh ---
-  mp_poorv_vitaran: { name: 'MP Poorv Kshetra Vidyut Vitaran (Jabalpur)', category: 'electricity', defaultAmount: 1150, cyrusOp: 'MPPOORV' },
-  mp_madhya_vitaran: { name: 'MP Madhya Kshetra Vidyut Vitaran (Bhopal)', category: 'electricity', defaultAmount: 1200, cyrusOp: 'MPMADHYA' },
-  mp_paschim_vitaran: { name: 'MP Paschim Kshetra Vidyut Vitaran (Indore)', category: 'electricity', defaultAmount: 1350, cyrusOp: 'MPPASCHIM' },
+  mp_poorv_vitaran: { name: 'MP Poorv Kshetra Vidyut Vitaran (Jabalpur)', category: 'electricity', defaultAmount: 1150, cyrusOp: 'MPPKVVCJN' },
+  mp_madhya_vitaran: { name: 'MP Madhya Kshetra Vidyut Vitaran (Bhopal)', category: 'electricity', defaultAmount: 1200, cyrusOp: 'MPMKVVCL' },
+  mp_paschim_vitaran: { name: 'MP Paschim Kshetra Vidyut Vitaran (Indore)', category: 'electricity', defaultAmount: 1350, cyrusOp: 'MPPKVI' },
 
   // --- West Bengal & Bihar ---
-  cesc_kolkata: { name: 'CESC Limited (Kolkata & Howrah)', category: 'electricity', defaultAmount: 1680, cyrusOp: 'CESC' },
-  wbsedcl_bengal: { name: 'West Bengal State Electricity (WBSEDCL)', category: 'electricity', defaultAmount: 1420, cyrusOp: 'WBSEDCL' },
-  nbpdcl_bihar: { name: 'North Bihar Power Distribution (NBPDCL)', category: 'electricity', defaultAmount: 890, cyrusOp: 'NBPDCL' },
-  sbpdcl_bihar: { name: 'South Bihar Power Distribution (SBPDCL)', category: 'electricity', defaultAmount: 940, cyrusOp: 'SBPDCL' },
+  cesc_kolkata: { name: 'CESC Limited (Kolkata & Howrah)', category: 'electricity', defaultAmount: 1680, cyrusOp: 'CWE' },
+  wbsedcl_bengal: { name: 'West Bengal State Electricity (WBSEDCL)', category: 'electricity', defaultAmount: 1420, cyrusOp: 'WBE' },
+  nbpdcl_bihar: { name: 'North Bihar Power Distribution (NBPDCL)', category: 'electricity', defaultAmount: 890, cyrusOp: 'NBELE' },
+  sbpdcl_bihar: { name: 'South Bihar Power Distribution (SBPDCL)', category: 'electricity', defaultAmount: 940, cyrusOp: 'SBELE' },
 
   // --- South India ---
-  tangedco_tamilnadu: { name: 'Tamil Nadu Electricity Board (TANGEDCO)', category: 'electricity', defaultAmount: 1450, cyrusOp: 'TANGEDCO' },
+  tangedco_tamilnadu: { name: 'Tamil Nadu Electricity Board (TANGEDCO)', category: 'electricity', defaultAmount: 1450, cyrusOp: 'TNEB' },
   tsspdcl_telangana: { name: 'Telangana Southern Power (TSSPDCL)', category: 'electricity', defaultAmount: 1380, cyrusOp: 'TSSPDCL' },
   apspdcl_andhra: { name: 'Andhra Pradesh Southern Power (APSPDCL)', category: 'electricity', defaultAmount: 1290, cyrusOp: 'APSPDCL' },
 
   // --- Water Utilities ---
-  delhi_jal_board: { name: 'Delhi Jal Board (DJB)', category: 'water', defaultAmount: 450, cyrusOp: 'DJB' },
-  mcgm_water: { name: 'Municipal Corp of Greater Mumbai (MCGM)', category: 'water', defaultAmount: 380, cyrusOp: 'MCGM' },
-  bwssb_water: { name: 'Bangalore Water Supply & Sewerage (BWSSB)', category: 'water', defaultAmount: 520, cyrusOp: 'BWSSB' },
-  hmwssb_hyderabad: { name: 'Hyderabad Metro Water (HMWSSB)', category: 'water', defaultAmount: 410, cyrusOp: 'HMWSSB' },
+  delhi_jal_board: { name: 'Delhi Jal Board (DJB)', category: 'water', defaultAmount: 450, cyrusOp: 'DDW' },
+  mcgm_water: { name: 'Municipal Corp of Greater Mumbai (MCGM)', category: 'water', defaultAmount: 380, cyrusOp: 'MCGMWDW' },
+  bwssb_water: { name: 'Bangalore Water Supply & Sewerage (BWSSB)', category: 'water', defaultAmount: 520, cyrusOp: 'BKW' },
+  hmwssb_hyderabad: { name: 'Hyderabad Metro Water (HMWSSB)', category: 'water', defaultAmount: 410, cyrusOp: 'HTW' },
   cmwssb_chennai: { name: 'Chennai Metro Water (CMWSSB)', category: 'water', defaultAmount: 460, cyrusOp: 'CMWSSB' },
-  up_jal_sansthan: { name: 'UP Jal Sansthan (Uttar Pradesh)', category: 'water', defaultAmount: 350, cyrusOp: 'UPJAL' },
+  up_jal_sansthan: { name: 'UP Jal Sansthan (Uttar Pradesh)', category: 'water', defaultAmount: 350, cyrusOp: 'JVNNP' },
 
   // --- Piped Gas ---
-  igl_gas: { name: 'Indraprastha Gas Limited (IGL Delhi NCR)', category: 'gas', defaultAmount: 890, cyrusOp: 'IGL' },
-  mgl_gas: { name: 'Mahanagar Gas Limited (MGL Mumbai)', category: 'gas', defaultAmount: 760, cyrusOp: 'MGL' },
-  adani_gas: { name: 'Adani Total Gas Limited', category: 'gas', defaultAmount: 920, cyrusOp: 'ADANIGAS' },
-  gujarat_gas: { name: 'Gujarat Gas Limited (GGL)', category: 'gas', defaultAmount: 850, cyrusOp: 'GGL' },
-  gail_gas: { name: 'GAIL Gas Limited', category: 'gas', defaultAmount: 790, cyrusOp: 'GAIL' },
-  haryana_city_gas: { name: 'Haryana City Gas (Gurugram)', category: 'gas', defaultAmount: 810, cyrusOp: 'HARYANAGAS' },
+  igl_gas: { name: 'Indraprastha Gas Limited (IGL Delhi NCR)', category: 'gas', defaultAmount: 890, cyrusOp: 'ING' },
+  mgl_gas: { name: 'Mahanagar Gas Limited (MGL Mumbai)', category: 'gas', defaultAmount: 760, cyrusOp: 'MMG' },
+  adani_gas: { name: 'Adani Total Gas Limited', category: 'gas', defaultAmount: 920, cyrusOp: 'ANG' },
+  gujarat_gas: { name: 'Gujarat Gas Limited (GGL)', category: 'gas', defaultAmount: 850, cyrusOp: 'GGCO' },
+  gail_gas: { name: 'GAIL Gas Limited', category: 'gas', defaultAmount: 790, cyrusOp: 'GGLD' },
+  haryana_city_gas: { name: 'Haryana City Gas (Gurugram)', category: 'gas', defaultAmount: 810, cyrusOp: 'HCG' },
 
   // --- Broadband ---
-  airtel_broadband: { name: 'Airtel Xstream Fiber Broadband', category: 'broadband', defaultAmount: 943, cyrusOp: 'AIRTELBB' },
+  airtel_broadband: { name: 'Airtel Xstream Fiber Broadband', category: 'broadband', defaultAmount: 943, cyrusOp: 'IND10988' },
   jio_fiber: { name: 'JioFiber Broadband', category: 'broadband', defaultAmount: 825, cyrusOp: 'JIOFIBER' },
-  act_fibernet: { name: 'ACT Fibernet', category: 'broadband', defaultAmount: 707, cyrusOp: 'ACT' },
+  act_fibernet: { name: 'ACT Fibernet', category: 'broadband', defaultAmount: 707, cyrusOp: 'AFB' },
   bsnl_broadband: { name: 'BSNL Bharat Fiber Broadband', category: 'broadband', defaultAmount: 589, cyrusOp: 'BSNLBB' },
   tata_play_fiber: { name: 'Tata Play Fiber', category: 'broadband', defaultAmount: 884, cyrusOp: 'TATAPLAYFIBER' },
-  hathway_broadband: { name: 'Hathway Broadband', category: 'broadband', defaultAmount: 649, cyrusOp: 'HATHWAY' },
+  hathway_broadband: { name: 'Hathway Broadband', category: 'broadband', defaultAmount: 649, cyrusOp: 'HBB' },
 
   // --- Loan / EMI ---
-  bajaj_finserv: { name: 'Bajaj Finance Limited (EMI)', category: 'loan_emi', defaultAmount: 2500, cyrusOp: 'BAJAJ' },
+  bajaj_finserv: { name: 'Bajaj Finance Limited (EMI)', category: 'loan_emi', defaultAmount: 2500, cyrusOp: 'BRL' },
   hdfc_bank_loan: { name: 'HDFC Bank Personal Loan EMI', category: 'loan_emi', defaultAmount: 4500, cyrusOp: 'HDFC' },
-  idfc_first_loan: { name: 'IDFC FIRST Bank Loan EMI', category: 'loan_emi', defaultAmount: 3200, cyrusOp: 'IDFC' },
-  tata_capital: { name: 'Tata Capital Financial Services', category: 'loan_emi', defaultAmount: 3800, cyrusOp: 'TATACAP' },
+  idfc_first_loan: { name: 'IDFC FIRST Bank Loan EMI', category: 'loan_emi', defaultAmount: 3200, cyrusOp: 'IFL' },
+  tata_capital: { name: 'Tata Capital Financial Services', category: 'loan_emi', defaultAmount: 3800, cyrusOp: 'TAL' },
   hero_fincorp: { name: 'Hero FinCorp Limited', category: 'loan_emi', defaultAmount: 2100, cyrusOp: 'HERO' },
   muthoot_finance: { name: 'Muthoot Finance Loan Repayment', category: 'loan_emi', defaultAmount: 2800, cyrusOp: 'MUTHOOT' },
-  lnt_finance: { name: 'L&T Finance Limited', category: 'loan_emi', defaultAmount: 3100, cyrusOp: 'LNT' },
+  lnt_finance: { name: 'L&T Finance Limited', category: 'loan_emi', defaultAmount: 3100, cyrusOp: 'LTL' },
   home_credit: { name: 'Home Credit India', category: 'loan_emi', defaultAmount: 1950, cyrusOp: 'HOMECREDIT' },
 
   // --- Mobile Postpaid ---
-  airtel_postpaid: { name: 'Airtel Postpaid', category: 'mobile_postpaid', defaultAmount: 799, cyrusOp: 'AIRTELPOST' },
-  jio_postpaid: { name: 'Reliance Jio Postpaid Plus', category: 'mobile_postpaid', defaultAmount: 599, cyrusOp: 'JIOPOST' },
-  vi_postpaid: { name: 'Vodafone Idea (Vi) Postpaid', category: 'mobile_postpaid', defaultAmount: 649, cyrusOp: 'VIPOST' },
-  bsnl_postpaid: { name: 'BSNL Mobile Postpaid', category: 'mobile_postpaid', defaultAmount: 499, cyrusOp: 'BSNLPOST' },
+  airtel_postpaid: { name: 'Airtel Postpaid', category: 'mobile_postpaid', defaultAmount: 799, cyrusOp: 'ATP' },
+  jio_postpaid: { name: 'Reliance Jio Postpaid Plus', category: 'mobile_postpaid', defaultAmount: 599, cyrusOp: 'RJC' },
+  vi_postpaid: { name: 'Vodafone Idea (Vi) Postpaid', category: 'mobile_postpaid', defaultAmount: 649, cyrusOp: 'VFP' },
+  bsnl_postpaid: { name: 'BSNL Mobile Postpaid', category: 'mobile_postpaid', defaultAmount: 499, cyrusOp: 'BSP' },
 
   // --- Insurance Premium ---
   lic_insurance: { name: 'Life Insurance Corporation (LIC)', category: 'insurance_premium', defaultAmount: 4850, cyrusOp: 'LIC' },
-  hdfc_life: { name: 'HDFC Life Insurance', category: 'insurance_premium', defaultAmount: 3600, cyrusOp: 'HDFCLIFE' },
-  icici_pru_life: { name: 'ICICI Prudential Life Insurance', category: 'insurance_premium', defaultAmount: 3950, cyrusOp: 'ICICILIFE' },
+  hdfc_life: { name: 'HDFC Life Insurance', category: 'insurance_premium', defaultAmount: 3600, cyrusOp: 'HDI' },
+  icici_pru_life: { name: 'ICICI Prudential Life Insurance', category: 'insurance_premium', defaultAmount: 3950, cyrusOp: 'ILI' },
   sbi_life: { name: 'SBI Life Insurance', category: 'insurance_premium', defaultAmount: 3400, cyrusOp: 'SBILIFE' },
-  max_life: { name: 'Max Life Insurance', category: 'insurance_premium', defaultAmount: 3200, cyrusOp: 'MAXLIFE' },
+  max_life: { name: 'Max Life Insurance', category: 'insurance_premium', defaultAmount: 3200, cyrusOp: 'MLICL' },
   tata_aia_life: { name: 'Tata AIA Life Insurance', category: 'insurance_premium', defaultAmount: 4100, cyrusOp: 'TATAAIA' },
-  star_health: { name: 'Star Health & Allied Insurance', category: 'insurance_premium', defaultAmount: 2800, cyrusOp: 'STARHEALTH' },
+  star_health: { name: 'Star Health & Allied Insurance', category: 'insurance_premium', defaultAmount: 2800, cyrusOp: 'IND10941' },
 
   // --- Subscription ---
   netflix_sub: { name: 'Netflix India', category: 'subscription', defaultAmount: 649, cyrusOp: 'NETFLIX' },
