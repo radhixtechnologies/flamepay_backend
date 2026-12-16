@@ -658,9 +658,35 @@ router.post('/wallet/transfer', (req, res) => {
 });
 
 // --- RECHARGE & BILLS (Powered by Live Way2API & Cyrus Engine) ---
-router.get('/recharge/operators', (req, res) => {
-  const type = req.query.type || 'mobile';
-  success(res, db.rechargeOperators[type] || db.rechargeOperators.mobile);
+router.get('/recharge/operators', async (req, res) => {
+  const type = String(req.query.type || 'mobile').toLowerCase();
+  const baseList = Array.isArray(db.rechargeOperators[type])
+    ? [...db.rechargeOperators[type]]
+    : [...(db.rechargeOperators.mobile || [])];
+
+  try {
+    const opResp = await cyrus.getOperators();
+    const groups = Array.isArray(opResp) ? opResp[0]?.data : opResp?.data;
+    if (Array.isArray(groups)) {
+      const targetSvc = type === 'dth' ? 'dth' : 'prepaid-mobile';
+      const grp = groups.find(g => String(g?.ServiceTypeName || '').toLowerCase() === targetSvc);
+      if (grp && Array.isArray(grp.data)) {
+        const seen = new Set(baseList.map(o => String(o.code || o.id || '').toUpperCase()));
+        for (const item of grp.data) {
+          const code = String(item?.OperatorCode || '').trim();
+          const name = String(item?.OperatorName || '').trim();
+          if (code && !seen.has(code.toUpperCase())) {
+            seen.add(code.toUpperCase());
+            baseList.push({ id: code, name, code, type });
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[recharge/operators GetOperator Fallback]:', err.message);
+  }
+
+  success(res, baseList);
 });
 
 // Live Operator & Circle Lookup from Mobile Number
@@ -1547,7 +1573,7 @@ const CYRUS_CATEGORY_MAP = {
   rental: 'rental'
 };
 
-router.get('/bills/operators', async (req, res) => {
+const handleGetBillOperators = async (req, res) => {
   const category = req.query.category || req.query.type;
   const catalogList = Object.entries(BILLER_CATALOG)
     .filter(([_, b]) => {
@@ -1597,7 +1623,10 @@ router.get('/bills/operators', async (req, res) => {
   }
 
   success(res, catalogList);
-});
+};
+
+router.get('/bills/operators', handleGetBillOperators);
+router.get('/bills/billers', handleGetBillOperators);
 
 // Live Bill Fetch with Cyrus Integration & Complete BillFetchModel mapping (No mock/dummy fallback)
 router.post('/bills/fetch', async (req, res) => {
@@ -1810,18 +1839,24 @@ router.get('/cyrus/status/:id', async (req, res) => {
 // --- FINANCIAL PRODUCTS: LOANS (Personal, Home, Business, LAP) ---
 const DEFAULT_LOAN_OFFER = {
   id: 'flame_instant_loan',
-  title: 'Instant Pre-Approved Personal Loan',
+  title: 'Instant Pre-Approved Loan',
   min_amount: 10000.0,
   max_amount: 10000000.0,
   annual_interest_rate: 10.49,
   min_tenure_months: 3,
-  max_tenure_months: 36,
+  max_tenure_months: 180,
   processing_fee_percent: 1.5,
+  loan_types: [
+    'Home Loan',
+    'Loan Against Property',
+    'Personal Loan',
+    'Business Loan'
+  ],
   highlights: [
-    'Money in bank in 2 minutes',
+    'Home Loan, Loan Against Property, Personal & Business Loan',
     '100% Paperless & Digital KYC',
-    'No collateral or guarantor required',
-    'Flexible repayment tenure 3 to 36 months',
+    'Up to ₹1 Crore sanction limit',
+    'Flexible repayment tenure 3 to 180 months (up to 15 Years)',
     'Zero prepayment penalty after 6 months'
   ]
 };
