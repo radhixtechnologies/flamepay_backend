@@ -515,7 +515,7 @@ const fetchCibilReport = async ({ name, mobile, pan, dob, gender, address, city,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(25000)
+      signal: AbortSignal.timeout(60000)
     });
 
     const data = await res.json();
@@ -523,7 +523,14 @@ const fetchCibilReport = async ({ name, mobile, pan, dob, gender, address, city,
     return data;
   } catch (err) {
     console.error('[Cyrus CIBIL Error]:', err.message);
-    return { success: false, statusCode: '500', message: err.message };
+    const isTimeout = err.name === 'TimeoutError' || /timeout|aborted/i.test(err.message);
+    return {
+      success: false,
+      statusCode: isTimeout ? '504' : '500',
+      message: isTimeout
+        ? 'Cyrus TransUnion CIBIL server took too long to respond. Please try again in a moment.'
+        : err.message
+    };
   }
 };
 
