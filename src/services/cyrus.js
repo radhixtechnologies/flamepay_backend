@@ -283,6 +283,7 @@ const executeRecharge = async ({
  */
 const fetchBill = async ({ operator, consumerNumber, mobile }) => {
   const { memberId, pin } = getCredentials();
+  const billFetchPin = process.env.CYRUS_BILL_FETCH_KEY || '64657987966465';
   const url = `${CYRUS_BASE}/api/BillFetch_Cyrus_BA.aspx`;
   const op = operator || 'MSEDCL';
   const cleanConsumer = String(consumerNumber || '').trim();
@@ -292,7 +293,7 @@ const fetchBill = async ({ operator, consumerNumber, mobile }) => {
     // Step 1: get_billerinfo to retrieve exact Request schema for this operator
     const infoForm = new URLSearchParams();
     infoForm.append('memberid', memberId);
-    infoForm.append('pin', pin);
+    infoForm.append('pin', billFetchPin);
     infoForm.append('methodname', 'get_billerinfo');
     infoForm.append('operator', op);
 
@@ -352,15 +353,14 @@ const fetchBill = async ({ operator, consumerNumber, mobile }) => {
       }
     };
 
-    // Step 2: get_billfetch using primary Recharge/BBPS pin
-    let billData = await callGetBillFetch(pin, requestDataPayload);
+    // Step 2: get_billfetch using dedicated Bill Fetch Api New key
+    let billData = await callGetBillFetch(billFetchPin, requestDataPayload);
 
-    // If Cyrus returns Invalid Credientials, retry once with CYRUS_MERCHANT_KEY if configured and different
-    const merchantKey = process.env.CYRUS_MERCHANT_KEY || '';
+    // Fallback to primary Recharge/BBPS pin only if Bill Fetch key returns credential error
     const errTxt = String(billData?.status || billData?.ErrorMessage || '').toLowerCase();
     if (errTxt.includes('crediential') || errTxt.includes('credential')) {
-      if (merchantKey && merchantKey !== pin) {
-        const retryData = await callGetBillFetch(merchantKey, requestDataPayload);
+      if (pin && pin !== billFetchPin) {
+        const retryData = await callGetBillFetch(pin, requestDataPayload);
         const retryErr = String(retryData?.status || retryData?.ErrorMessage || '').toLowerCase();
         if (!retryErr.includes('crediential') && !retryErr.includes('credential')) {
           billData = retryData;
