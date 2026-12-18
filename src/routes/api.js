@@ -2888,12 +2888,15 @@ router.post('/insurance/inquiry', handleInsuranceApply);
 // CYRUS BUY INSURANCE PORTAL & CALLBACKS (Fetch Balance / Wallet Debit / Policy Data)
 // Docs: https://cyrusrecharge.in/api/Cyrus_Insurance.aspx
 // =========================================================================
-const handleCyrusInsuranceLaunch = (req, res) => {
+const handleCyrusInsuranceLaunch = async (req, res) => {
   const user = getAuthenticatedUser(req);
   const rawOutlet = String(req.query.outletId || req.body?.outletId || user.id || 'FPUSER178923').replace(/[^A-Za-z0-9]/g, '');
   // GIBL requires Retailer Id (urc / OutletID) to be strictly 10 to 15 alphanumeric characters
   const outletId = (rawOutlet.length >= 10 ? rawOutlet : `FP${rawOutlet}178923`).slice(0, 15).padEnd(10, '0');
   const referenceId = String(req.query.referenceId || req.body?.referenceId || `FPINS${Date.now()}`).trim();
+
+  // Step 1: Ensure OutletID is onboarded on Cyrus OutletOnboard.aspx before launching Cyrus_Insurance.aspx
+  const onboardResult = await cyrus.ensureInsuranceOutlet({ outletId, user });
   const launchUrl = cyrus.buildInsuranceLaunchUrl({ outletId, referenceId });
 
   if (req.query.redirect === '1' || req.query.redirect === 'true') {
@@ -2904,6 +2907,8 @@ const handleCyrusInsuranceLaunch = (req, res) => {
     launchUrl,
     referenceId,
     outletId,
+    onboarded: onboardResult.onboarded,
+    onboardRaw: onboardResult.raw,
     callbackUrl: 'https://admin.flamepay.in/api/v1/insurance/cyrus-callback'
   }, 'Cyrus Insurance portal URL generated');
 };

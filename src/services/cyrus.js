@@ -563,6 +563,106 @@ const buildInsuranceLaunchUrl = ({ outletId, referenceId }) => {
   return `${CYRUS_BASE}/api/Cyrus_Insurance.aspx?MerchantID=${encodeURIComponent(b64MerchantId)}&MerchantKey=${encodeURIComponent(b64MerchantKey)}&ReferenceID=${encodeURIComponent(ref)}&OutletID=${encodeURIComponent(outlet)}`;
 };
 
+/**
+ * Ensure Outlet is onboarded on Cyrus OutletOnboard.aspx (outlet_fetch -> outlet_onboard)
+ */
+const ensureInsuranceOutlet = async ({ outletId, user = {} }) => {
+  const { memberId, pin } = getCredentials();
+  const merchantId = process.env.CYRUS_INSURANCE_MERCHANT_ID || process.env.CYRUS_MERCHANT_ID || memberId || 'AP178923';
+  const candidateKeys = [
+    process.env.CYRUS_INSURANCE_KEY || '030BE01682',
+    process.env.CYRUS_MERCHANT_KEY || 'B7C651DDC5',
+    pin || '73A4DB6556'
+  ].filter((v, idx, a) => v && a.indexOf(v) === idx);
+
+  const url = `${CYRUS_BASE}/api/OutletOnboard.aspx`;
+  const postOnboard = async (bodyObj) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodyObj),
+      signal: AbortSignal.timeout(20000)
+    });
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      return { rawText: text };
+    }
+  };
+
+  const cleanPhone = String(user.phone || '9876543210').replace(/[^0-9]/g, '').slice(-10).padStart(10, '9');
+  const cleanEmail = (user.email && String(user.email).includes('@'))
+    ? String(user.email).trim()
+    : `${String(outletId).toLowerCase()}@flamepay.in`;
+  const cleanName = String(user.name || 'FlamePay User').replace(/[^a-zA-Z ]/g, '').trim() || 'FlamePay User';
+  const cleanAadhaar = String(user.aadhaar || '123456789012').replace(/[^0-9]/g, '').slice(0, 12).padEnd(12, '1');
+  const cleanPan = String(user.pan || 'ABCDE1234F').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'ABCDE1234F';
+
+  let lastResp = null;
+  for (const mKey of candidateKeys) {
+    try {
+      // 1. Check outlet_fetch first
+      const fetchResp = await postOnboard({
+        MerchantID: merchantId,
+        MerchantKey: mKey,
+        OutletID: outletId,
+        MethodName: 'outlet_fetch'
+      });
+      console.log(`[Cyrus OutletFetch ${outletId}]:`, JSON.stringify(fetchResp).slice(0, 300));
+      lastResp = fetchResp;
+
+      const fetchStr = JSON.stringify(fetchResp).toLowerCase();
+      if (fetchStr.includes('invalid') && (fetchStr.includes('key') || fetchStr.includes('cred') || fetchStr.includes('merchant'))) {
+        continue;
+      }
+      if (fetchStr.includes('success') || fetchStr.includes('"status":"1"') || fetchStr.includes('"statuscode":"txn"') || fetchResp?.data?.OutletID || fetchResp?.OutletID) {
+        return { onboarded: true, alreadyExists: true, outletId, raw: fetchResp };
+      }
+
+      // 2. Call outlet_onboard
+      const onboardResp = await postOnboard({
+        name: cleanName,
+        shop_name: 'FlamePay',
+        mobile: cleanPhone,
+        email: cleanEmail,
+        aadhaar: cleanAadhaar,
+        pan: cleanPan,
+        pincode: String(user.pincode || '110001'),
+        state: String(user.state || 'Delhi'),
+        city: String(user.city || 'New Delhi'),
+        district: String(user.district || 'New Delhi'),
+        address: String(user.address || 'New Delhi, India'),
+        shop_pincode: '110001',
+        shop_state: 'Delhi',
+        shop_city: 'New Delhi',
+        shop_district: 'New Delhi',
+        shop_address: 'New Delhi, India',
+        shop_latitude: '28.61390',
+        shop_longitude: '77.20900',
+        MethodName: 'outlet_onboard',
+        MerchantID: merchantId,
+        MerchantKey: mKey,
+        OutletID: outletId
+      });
+      console.log(`[Cyrus OutletOnboard ${outletId}]:`, JSON.stringify(onboardResp).slice(0, 400));
+      lastResp = onboardResp;
+
+      const onboardStr = JSON.stringify(onboardResp).toLowerCase();
+      if (onboardStr.includes('invalid') && (onboardStr.includes('key') || onboardStr.includes('cred'))) {
+        continue;
+      }
+      const isOk = onboardStr.includes('success') || onboardStr.includes('"status":"1"') || onboardStr.includes('"statuscode":"txn"') || onboardStr.includes('already');
+      return { onboarded: isOk, outletId, raw: onboardResp };
+    } catch (err) {
+      console.warn('[Cyrus OutletOnboard Error]:', err.message);
+      lastResp = { error: err.message };
+    }
+  }
+
+  return { onboarded: false, outletId, raw: lastResp };
+};
+
 module.exports = {
   getCredentials,
   resolveCircleCode,
@@ -577,6 +677,7 @@ module.exports = {
   raiseDispute,
   fetchCibilReport,
   buildInsuranceLaunchUrl,
+  ensureInsuranceOutlet,
   setTestMode,
   getTestMode
 };
