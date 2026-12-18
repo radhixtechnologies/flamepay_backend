@@ -3217,9 +3217,21 @@ router.post('/cibil/check', async (req, res) => {
     });
     console.log('[CIBIL Check] Cyrus Raw Response:', JSON.stringify(cyrusResp).slice(0, 1500));
 
-    // Recursive helper to find any key/path in Cyrus response (handles result, data, credit_report, TrueLinkCreditReport, arrays, etc.)
+    // Recursive helper to find any key/path in Cyrus response (handles result, data, credit_report, TrueLinkCreditReport, JSON strings, arrays, etc.)
     const findNestedValue = (obj, matcher, depth = 0) => {
-      if (!obj || typeof obj !== 'object' || depth > 12) return undefined;
+      if (!obj || depth > 12) return undefined;
+      if (typeof obj === 'string') {
+        const trimmed = obj.trim();
+        if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+          try {
+            return findNestedValue(JSON.parse(trimmed), matcher, depth + 1);
+          } catch {
+            return undefined;
+          }
+        }
+        return undefined;
+      }
+      if (typeof obj !== 'object') return undefined;
       if (Array.isArray(obj)) {
         for (const item of obj) {
           const found = findNestedValue(item, matcher, depth + 1);
@@ -3232,7 +3244,7 @@ router.post('/cibil/check', async (req, res) => {
         if (resMatch !== undefined) return resMatch;
       }
       for (const v of Object.values(obj)) {
-        if (v && typeof v === 'object') {
+        if (v && (typeof v === 'object' || (typeof v === 'string' && /^[\s]*[\[{]/.test(v)))) {
           const found = findNestedValue(v, matcher, depth + 1);
           if (found !== undefined) return found;
         }
@@ -3301,17 +3313,11 @@ router.post('/cibil/check', async (req, res) => {
   }
 
   if (!parsedScore || parsedScore < 300 || parsedScore > 900) {
-    const cyrusMsg =
-      cyrusResp?._noHistoryMessage ||
-      cyrusResp?.message ||
-      cyrusResp?.data?.message ||
-      cyrusResp?.result?.message ||
-      (cyrusResp?.status === 'Success'
-        ? `Success (${JSON.stringify(cyrusResp?.result || cyrusResp?.data || {}).slice(0, 220)})`
-        : cyrusResp?.status) ||
-      cyrusResp?.StatusDescription ||
-      cyrusResp?.error ||
-      '';
+    const rawMsg = String(cyrusResp?._noHistoryMessage || cyrusResp?.message || cyrusResp?.data?.message || cyrusResp?.result?.message || cyrusResp?.status || cyrusResp?.StatusDescription || cyrusResp?.error || '').trim();
+    const isAmbiguousSuccess = /^success$/i.test(rawMsg);
+    const cyrusMsg = isAmbiguousSuccess
+      ? `Success but score missing (${JSON.stringify(cyrusResp).slice(0, 320)})`
+      : rawMsg;
     return error(
       res,
       cyrusMsg
