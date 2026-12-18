@@ -303,6 +303,7 @@ const fetchBill = async ({ operator, consumerNumber, mobile }) => {
       signal: AbortSignal.timeout(15000)
     });
     const infoText = await infoRes.text();
+    console.log(`[Cyrus get_billerinfo ${op}]:`, infoText.slice(0, 400));
     let infoJson = {};
     try {
       infoJson = JSON.parse(infoText);
@@ -310,9 +311,12 @@ const fetchBill = async ({ operator, consumerNumber, mobile }) => {
       infoJson = {};
     }
 
-    const rawReq = Array.isArray(infoJson?.Request) && infoJson.Request.length > 0
-      ? infoJson.Request
-      : [{ Key: 'Vehicle Registration Number', Value: 'Enter Value', isOptional: 'False', data: '' }];
+    if (!Array.isArray(infoJson?.Request) || infoJson.Request.length === 0) {
+      const infoErr = infoJson?.status || infoJson?.ErrorMessage || infoJson?.message || `Biller (${op}) info not available on Cyrus BBPS`;
+      return { Status: '0', statuscode: infoJson?.statuscode || 'ERR', ErrorMessage: String(infoErr), billerInfoRaw: infoJson };
+    }
+
+    const rawReq = infoJson.Request;
 
     const filledReq = rawReq.map((item, idx) => {
       const keyName = String(item?.Key || '');
