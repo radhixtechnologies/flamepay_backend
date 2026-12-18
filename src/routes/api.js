@@ -1686,6 +1686,21 @@ router.post('/bills/fetch', async (req, res) => {
       || 'Could not fetch live bill from Cyrus BBPS'
     ).trim();
 
+    if (/not support.*bill fetch/i.test(cyrusErr)) {
+      return success(res, {
+        billerId: targetId,
+        billerName: billerInfo.name,
+        consumerNumber: cleanNum,
+        consumerName: 'Direct Pay (Enter Amount)',
+        billAmount: 0,
+        dueDate: 'Instant Pay',
+        lateFee: 0,
+        billDate: 'Today',
+        billNumber: `DIRECT-${Date.now().toString().slice(-6)}`,
+        category: billerInfo.category
+      }, 'Bill fetch not supported by this operator. Enter amount to pay directly.');
+    }
+
     return fail(res, `Cyrus Bill Fetch Error: ${cyrusErr}`, 400);
   } catch (err) {
     console.error('[bills/fetch error]:', err.message);
