@@ -349,12 +349,24 @@ const fetchBill = async ({ operator, consumerNumber, mobile }) => {
       try {
         return JSON.parse(billText);
       } catch {
-        return { Status: '0', ErrorMessage: billText || 'Invalid response from Cyrus BBPS' };
+        const titleMatch = billText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const cleanMsg = titleMatch
+          ? titleMatch[1].replace(/\s+/g, ' ').trim()
+          : 'Invalid response from Cyrus BBPS';
+        return { Status: '0', ErrorMessage: cleanMsg, _isHtmlError: true };
       }
     };
 
     // Step 2: get_billfetch using dedicated Bill Fetch Api New key
     let billData = await callGetBillFetch(billFetchPin, requestDataPayload);
+
+    // If ASP.NET JsonReader rejected { Request: [...] }, retry once with array-only RequestData
+    if (billData?._isHtmlError && String(billData?.ErrorMessage || '').includes('JsonReader')) {
+      billData = await callGetBillFetch(billFetchPin, JSON.stringify(filledReq));
+      if (billData?._isHtmlError) {
+        billData.ErrorMessage = `Biller (${op}) temporarily unavailable on Cyrus BBPS`;
+      }
+    }
 
     // Fallback to primary Recharge/BBPS pin only if Bill Fetch key returns credential error
     const errTxt = String(billData?.status || billData?.ErrorMessage || '').toLowerCase();
