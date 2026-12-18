@@ -1131,7 +1131,7 @@ const BILLER_CATALOG = {
   // --- Mobile Postpaid (Cyrus BBPS Fetch and Pay codes) ---
   airtel_postpaid: { name: 'Airtel Postpaid', category: 'mobile_postpaid', defaultAmount: 799, cyrusOp: 'IND29382' },
   jio_postpaid: { name: 'Reliance Jio Postpaid Plus', category: 'mobile_postpaid', defaultAmount: 599, cyrusOp: 'IND29383' },
-  vi_postpaid: { name: 'Vodafone Idea (Vi) Postpaid', category: 'mobile_postpaid', defaultAmount: 649, cyrusOp: 'VFP' },
+  vi_postpaid: { name: 'Vodafone Idea (Vi) Postpaid', category: 'mobile_postpaid', defaultAmount: 649, cyrusOp: 'VP(&amp;P' },
   bsnl_postpaid: { name: 'BSNL Mobile Postpaid', category: 'mobile_postpaid', defaultAmount: 499, cyrusOp: 'IND29384' },
 
   // --- Insurance Premium ---
@@ -1608,7 +1608,7 @@ const handleGetBillOperators = async (req, res) => {
         }
         if (!Array.isArray(grp?.data)) continue;
         for (const item of grp.data) {
-          const code = String(item?.OperatorCode || '').replace(/&amp;/g, '&').trim();
+          const code = String(item?.OperatorCode || '').trim();
           const name = String(item?.OperatorName || '').replace(/&amp;/g, '&').trim();
           if (code && !seenOps.has(code.toUpperCase())) {
             seenOps.add(code.toUpperCase());
