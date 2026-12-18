@@ -1128,11 +1128,11 @@ const BILLER_CATALOG = {
   lnt_finance: { name: 'L&T Finance Limited', category: 'loan_emi', defaultAmount: 3100, cyrusOp: 'LTL' },
   home_credit: { name: 'Home Credit India', category: 'loan_emi', defaultAmount: 1950, cyrusOp: 'HOMECREDIT' },
 
-  // --- Mobile Postpaid ---
-  airtel_postpaid: { name: 'Airtel Postpaid', category: 'mobile_postpaid', defaultAmount: 799, cyrusOp: 'ATP' },
-  jio_postpaid: { name: 'Reliance Jio Postpaid Plus', category: 'mobile_postpaid', defaultAmount: 599, cyrusOp: 'RJC' },
+  // --- Mobile Postpaid (Cyrus BBPS Fetch and Pay codes) ---
+  airtel_postpaid: { name: 'Airtel Postpaid', category: 'mobile_postpaid', defaultAmount: 799, cyrusOp: 'IND29382' },
+  jio_postpaid: { name: 'Reliance Jio Postpaid Plus', category: 'mobile_postpaid', defaultAmount: 599, cyrusOp: 'IND29383' },
   vi_postpaid: { name: 'Vodafone Idea (Vi) Postpaid', category: 'mobile_postpaid', defaultAmount: 649, cyrusOp: 'VFP' },
-  bsnl_postpaid: { name: 'BSNL Mobile Postpaid', category: 'mobile_postpaid', defaultAmount: 499, cyrusOp: 'BSP' },
+  bsnl_postpaid: { name: 'BSNL Mobile Postpaid', category: 'mobile_postpaid', defaultAmount: 499, cyrusOp: 'IND29384' },
 
   // --- Insurance Premium ---
   lic_insurance: { name: 'Life Insurance Corporation (LIC)', category: 'insurance_premium', defaultAmount: 4850, cyrusOp: 'LIC' },
@@ -1599,11 +1599,17 @@ const handleGetBillOperators = async (req, res) => {
       const targetKeyword = category ? (CYRUS_CATEGORY_MAP[category] || String(category).toLowerCase()) : '';
       for (const grp of groups) {
         const svc = String(grp?.ServiceTypeName || '').toLowerCase();
-        if (targetKeyword && !svc.includes(targetKeyword)) continue;
+        if (targetKeyword) {
+          if (category === 'mobile_postpaid') {
+            if (svc !== 'postpaid-mobile' && svc !== 'mobile postpaid') continue;
+          } else if (!svc.includes(targetKeyword)) {
+            continue;
+          }
+        }
         if (!Array.isArray(grp?.data)) continue;
         for (const item of grp.data) {
-          const code = String(item?.OperatorCode || '').trim();
-          const name = String(item?.OperatorName || '').trim();
+          const code = String(item?.OperatorCode || '').replace(/&amp;/g, '&').trim();
+          const name = String(item?.OperatorName || '').replace(/&amp;/g, '&').trim();
           if (code && !seenOps.has(code.toUpperCase())) {
             seenOps.add(code.toUpperCase());
             catalogList.push({
