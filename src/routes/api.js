@@ -1724,7 +1724,7 @@ router.get('/bills/billers', handleGetBillOperators);
 
 // Live Bill Fetch with Cyrus Integration & Complete BillFetchModel mapping (No mock/dummy fallback)
 router.post('/bills/fetch', async (req, res) => {
-  const { operator, consumerNumber, number, billerId } = req.body;
+  const { operator, consumerNumber, number, billerId, mobile } = req.body;
   const num = consumerNumber || number || '';
   if (!num) {
     return fail(res, 'Please enter a valid Consumer / CA Number', 400);
@@ -1738,10 +1738,11 @@ router.post('/bills/fetch', async (req, res) => {
   };
 
   try {
+    const cleanMobileInput = mobile ? String(mobile).replace(/[^0-9]/g, '').slice(-10) : '';
     const liveCyrus = await cyrus.fetchBill({
       operator: billerInfo.cyrusOp || billerInfo.name,
       consumerNumber: cleanNum,
-      mobile: req.headers['x-user-phone'] || ''
+      mobile: cleanMobileInput || req.headers['x-user-phone'] || ''
     });
 
     const rawRoot = Array.isArray(liveCyrus) ? liveCyrus[0] : (liveCyrus || {});
