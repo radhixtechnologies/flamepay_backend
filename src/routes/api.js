@@ -1266,21 +1266,6 @@ const BILLER_CATALOG = {
   tata_aia_life: { name: 'Tata AIA Life Insurance', category: 'insurance_premium', defaultAmount: 4100, cyrusOp: 'TATAAIA' },
   star_health: { name: 'Star Health & Allied Insurance', category: 'insurance_premium', defaultAmount: 2800, cyrusOp: 'IND10941' },
 
-  // --- Subscription ---
-  netflix_sub: { name: 'Netflix India', category: 'subscription', defaultAmount: 649, cyrusOp: 'NETFLIX' },
-  amazon_prime_sub: { name: 'Amazon Prime Video', category: 'subscription', defaultAmount: 299, cyrusOp: 'PRIME' },
-  disney_hotstar_sub: { name: 'Disney+ Hotstar', category: 'subscription', defaultAmount: 499, cyrusOp: 'HOTSTAR' },
-  sonyliv_sub: { name: 'SonyLIV Premium', category: 'subscription', defaultAmount: 299, cyrusOp: 'SONYLIV' },
-  zee5_sub: { name: 'Zee5 Premium', category: 'subscription', defaultAmount: 199, cyrusOp: 'ZEE5' },
-  spotify_sub: { name: 'Spotify Premium', category: 'subscription', defaultAmount: 119, cyrusOp: 'SPOTIFY' },
-  youtube_premium_sub: { name: 'YouTube Premium Family', category: 'subscription', defaultAmount: 299, cyrusOp: 'YOUTUBE' },
-
-  // --- Rental ---
-  house_rent: { name: 'House Rent Payment', category: 'rental', defaultAmount: 15000, cyrusOp: 'HOUSERENT' },
-  society_maintenance: { name: 'Apartment Society Maintenance Dues', category: 'rental', defaultAmount: 3500, cyrusOp: 'SOCIETY' },
-  commercial_rent: { name: 'Commercial Office / Shop Rent', category: 'rental', defaultAmount: 25000, cyrusOp: 'COMMRENT' },
-  pg_coliving_rent: { name: 'Co-living & PG Monthly Rent', category: 'rental', defaultAmount: 8500, cyrusOp: 'PGRENT' },
-
   // --- Municipal Tax ---
   mcd_delhi: { name: 'Municipal Corporation of Delhi (MCD Property Tax)', category: 'municipal_tax', defaultAmount: 2450, cyrusOp: 'MCD' },
   bmc_mumbai: { name: 'Brihanmumbai Municipal Corporation (BMC Property Tax)', category: 'municipal_tax', defaultAmount: 3800, cyrusOp: 'BMC' },
@@ -1288,22 +1273,6 @@ const BILLER_CATALOG = {
   ghmc_hyderabad: { name: 'GHMC Property Tax Hyderabad', category: 'municipal_tax', defaultAmount: 2200, cyrusOp: 'GHMC' },
   gcc_chennai: { name: 'Greater Chennai Corporation Property Tax', category: 'municipal_tax', defaultAmount: 2100, cyrusOp: 'GCC' },
   pmc_pune: { name: 'Pune Municipal Corporation (PMC Tax)', category: 'municipal_tax', defaultAmount: 2650, cyrusOp: 'PMC' },
-
-  // --- Education ---
-  dps_school: { name: 'Delhi Public School (DPS) Term Fees', category: 'education', defaultAmount: 12500, cyrusOp: 'DPS' },
-  kv_school: { name: 'Kendriya Vidyalaya (KV) Quarterly Fees', category: 'education', defaultAmount: 2400, cyrusOp: 'KV' },
-  amity_university: { name: 'Amity University Semester Fees', category: 'education', defaultAmount: 45000, cyrusOp: 'AMITY' },
-  allen_institute: { name: 'Allen Career Institute Coaching Fees', category: 'education', defaultAmount: 18000, cyrusOp: 'ALLEN' },
-  aakash_institute: { name: 'Aakash Institute Tuition Fees', category: 'education', defaultAmount: 16500, cyrusOp: 'AAKASH' },
-  fiitjee: { name: 'FIITJEE Coaching Program Fees', category: 'education', defaultAmount: 22000, cyrusOp: 'FIITJEE' },
-
-  // --- Hospital ---
-  apollo_hospitals: { name: 'Apollo Hospitals Medical & Consultation', category: 'hospital', defaultAmount: 1500, cyrusOp: 'APOLLO' },
-  fortis_healthcare: { name: 'Fortis Healthcare', category: 'hospital', defaultAmount: 2200, cyrusOp: 'FORTIS' },
-  max_healthcare: { name: 'Max Healthcare Hospitals', category: 'hospital', defaultAmount: 2500, cyrusOp: 'MAX' },
-  manipal_hospitals: { name: 'Manipal Hospitals', category: 'hospital', defaultAmount: 1800, cyrusOp: 'MANIPAL' },
-  medanta_medicity: { name: 'Medanta - The Medicity', category: 'hospital', defaultAmount: 2800, cyrusOp: 'MEDANTA' },
-  narayana_health: { name: 'Narayana Health', category: 'hospital', defaultAmount: 1600, cyrusOp: 'NARAYANA' },
 
   // --- Cable TV ---
   hathway_cable: { name: 'Hathway Digital Cable TV', category: 'cable_tv', defaultAmount: 380, cyrusOp: 'HATHWAYTV' },
@@ -1689,11 +1658,7 @@ const CYRUS_CATEGORY_MAP = {
   fastag: 'fastag',
   cable_tv: 'cable',
   gas_cylinder: 'lpg',
-  municipal_tax: 'municipal',
-  education: 'education',
-  hospital: 'hospital',
-  subscription: 'subscription',
-  rental: 'rental'
+  municipal_tax: 'municipal'
 };
 
 const handleGetBillOperators = async (req, res) => {
