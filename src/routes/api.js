@@ -1266,14 +1266,6 @@ const BILLER_CATALOG = {
   tata_aia_life: { name: 'Tata AIA Life Insurance', category: 'insurance_premium', defaultAmount: 4100, cyrusOp: 'TATAAIA' },
   star_health: { name: 'Star Health & Allied Insurance', category: 'insurance_premium', defaultAmount: 2800, cyrusOp: 'IND10941' },
 
-  // --- Municipal Tax ---
-  mcd_delhi: { name: 'Municipal Corporation of Delhi (MCD Property Tax)', category: 'municipal_tax', defaultAmount: 2450, cyrusOp: 'MCD' },
-  bmc_mumbai: { name: 'Brihanmumbai Municipal Corporation (BMC Property Tax)', category: 'municipal_tax', defaultAmount: 3800, cyrusOp: 'BMC' },
-  bbmp_bengaluru: { name: 'BBMP Property Tax Bengaluru', category: 'municipal_tax', defaultAmount: 2950, cyrusOp: 'BBMP' },
-  ghmc_hyderabad: { name: 'GHMC Property Tax Hyderabad', category: 'municipal_tax', defaultAmount: 2200, cyrusOp: 'GHMC' },
-  gcc_chennai: { name: 'Greater Chennai Corporation Property Tax', category: 'municipal_tax', defaultAmount: 2100, cyrusOp: 'GCC' },
-  pmc_pune: { name: 'Pune Municipal Corporation (PMC Tax)', category: 'municipal_tax', defaultAmount: 2650, cyrusOp: 'PMC' },
-
   // --- Cable TV ---
   hathway_cable: { name: 'Hathway Digital Cable TV', category: 'cable_tv', defaultAmount: 380, cyrusOp: 'HATHWAYTV' },
   den_networks: { name: 'DEN Networks Cable', category: 'cable_tv', defaultAmount: 350, cyrusOp: 'DENTV' },
@@ -1657,8 +1649,7 @@ const CYRUS_CATEGORY_MAP = {
   insurance_premium: 'insurance',
   fastag: 'fastag',
   cable_tv: 'cable',
-  gas_cylinder: 'lpg',
-  municipal_tax: 'municipal'
+  gas_cylinder: 'lpg'
 };
 
 const handleGetBillOperators = async (req, res) => {
