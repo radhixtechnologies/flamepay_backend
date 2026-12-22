@@ -8,6 +8,7 @@ const cyrus = require('../services/cyrus');
 const cheapkart = require('../services/cheapkart');
 const cashfree = require('../services/cashfree');
 const fast2sms = require('../services/fast2sms');
+const firebaseAdmin = require('../services/firebaseAdmin');
 
 // Keep in-memory cache fresh with MySQL across multi-worker / phpMyAdmin updates
 router.use(async (req, res, next) => {
@@ -285,9 +286,131 @@ router.post('/auth/register', async (req, res) => {
   }, 'Registration successful');
 });
 
+router.post('/auth/social', async (req, res) => {
+  const { provider, idToken, email, name, firebaseUid, photoUrl } = req.body || {};
+  if (!idToken) return fail(res, 'Firebase ID token is required.', 400);
+
+  const verified = await firebaseAdmin.verifyIdToken(idToken);
+  if (!verified.valid) {
+    return fail(res, `Firebase token verification failed: ${verified.error}`, 401);
+  }
+
+  const decoded = verified.decoded || {};
+  const uid = String(decoded.uid || decoded.sub || firebaseUid || '').trim();
+  const resolvedEmail = String(decoded.email || email || '').trim().toLowerCase();
+  const resolvedName = String(decoded.name || name || '').trim() || 'FlamePay User';
+  const resolvedProvider = String(provider || decoded?.firebase?.sign_in_provider || 'google').trim();
+
+  if (typeof db.reloadFromMySql === 'function') {
+    await db.reloadFromMySql();
+  }
+
+  let user = db.users.find(u =>
+    (uid && u.firebaseUid === uid) ||
+    (resolvedEmail && String(u.email || '').trim().toLowerCase() === resolvedEmail)
+  );
+  let isNewUser = false;
+
+  if (!user) {
+    isNewUser = true;
+    user = {
+      id: 'FP_USER_' + Date.now().toString().slice(-6),
+      name: resolvedName,
+      phone: '',
+      email: resolvedEmail,
+      firebaseUid: uid,
+      authProvider: resolvedProvider,
+      photoUrl: String(decoded.picture || photoUrl || '').trim(),
+      isVip: false,
+      kycStatus: 'pending',
+      walletBalance: 0.0,
+      cibilScore: null,
+      monthlyLimit: 50000.00,
+      spentThisMonth: 0.0,
+      pan: null,
+      aadhaar: null,
+      createdAt: new Date().toISOString(),
+      status: 'active'
+    };
+    db.users.unshift(user);
+  } else {
+    if (uid && !user.firebaseUid) user.firebaseUid = uid;
+    if (resolvedEmail && !user.email) user.email = resolvedEmail;
+    if (resolvedName && (!user.name || user.name === 'New FlamePay User' || user.name === 'FlamePay User')) {
+      user.name = resolvedName;
+    }
+    user.authProvider = resolvedProvider;
+  }
+
+  const token = `jwt_flamepay_token_${user.id}_${Date.now()}`;
+  const refreshToken = `jwt_flamepay_refresh_${user.id}_${Date.now()}`;
+  user.token = token;
+  db.currentUser = user;
+  await db.syncUser(user);
+
+  return success(res, {
+    token,
+    refreshToken,
+    isNewUser,
+    user
+  }, `${resolvedProvider === 'apple' ? 'Apple' : 'Google'} sign-in successful`);
+});
+
 router.post('/auth/set-mpin', (req, res) => success(res, true, 'MPIN created successfully'));
 router.post('/auth/verify-mpin', (req, res) => success(res, true, 'MPIN verified'));
 router.post('/auth/logout', (req, res) => success(res, true, 'Logged out successfully'));
+
+router.post('/notifications/fcm-token', async (req, res) => {
+  const { fcmToken, platform } = req.body || {};
+  if (!fcmToken || typeof fcmToken !== 'string') {
+    return fail(res, 'Valid fcmToken is required.', 400);
+  }
+  const user = getAuthenticatedUser(req);
+  if (!user) return fail(res, 'User not found.', 404);
+
+  user.fcmToken = fcmToken.trim();
+  user.fcmPlatform = String(platform || 'android').trim();
+  user.fcmUpdatedAt = new Date().toISOString();
+  await db.syncUser(user);
+
+  return success(res, { saved: true, userId: user.id }, 'FCM token saved');
+});
+
+router.get('/notifications/status', (req, res) => {
+  return success(res, firebaseAdmin.getStatus(), 'Firebase Messaging status');
+});
+
+router.post('/notifications/send', async (req, res) => {
+  const { userId, fcmToken, title, body, data } = req.body || {};
+  let tokens = [];
+
+  if (fcmToken) {
+    tokens = [String(fcmToken).trim()];
+  } else if (userId) {
+    const targetUser = db.users.find(u => u.id === userId || u.phone === userId);
+    if (!targetUser || !targetUser.fcmToken) {
+      return fail(res, 'Target user has no registered FCM token.', 404);
+    }
+    tokens = [targetUser.fcmToken];
+  } else {
+    tokens = db.users.map(u => u.fcmToken).filter(Boolean);
+    if (tokens.length === 0) {
+      return fail(res, 'No registered FCM tokens found on server.', 404);
+    }
+  }
+
+  const result = await firebaseAdmin.sendPushNotification({
+    tokens,
+    title: title || 'FlamePay Alert',
+    body: body || 'Notification from FlamePay',
+    data: data || {}
+  });
+
+  if (!result.success) {
+    return fail(res, result.error || 'Failed to send push notification', 400);
+  }
+  return success(res, result, 'Push notification sent');
+});
 
 // --- USER & PROFILE ---
 router.get('/user/profile', (req, res) => {
