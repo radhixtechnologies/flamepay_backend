@@ -103,6 +103,7 @@ function switchTab(tabId) {
     transactions: 'Live Financial Ledger',
     offers: 'Offers & Rewards Manager',
     contacts: 'Customer Contact & Support Inquiries',
+    notifications: 'Push Notifications Center',
     apis: 'REST API Endpoints'
   };
   const desc = {
@@ -113,6 +114,7 @@ function switchTab(tabId) {
     topups: 'Verify payments sent to SHIVAM SHIVAM (SBI: 32823806111) and approve wallet credit',
     offers: 'Create, edit, pause or delete cashback offers & coupon codes displayed in the mobile app',
     contacts: 'Inquiries, questions, and support tickets submitted by visitors on flamepay.in',
+    notifications: 'Send instant offers & alerts to all users or a particular user via Firebase FCM',
     overview: 'Real-time metrics, financial product leads, and user verifications'
   };
 
@@ -133,6 +135,7 @@ function switchTab(tabId) {
   if (tabId === 'transactions') fetchTransactions();
   if (tabId === 'offers') fetchOffers();
   if (tabId === 'contacts') fetchContacts();
+  if (tabId === 'notifications') fetchNotificationPanel();
 }
 
 function refreshCurrentTab() {
@@ -1517,5 +1520,108 @@ async function deleteContact(ticketId) {
     }
   } catch (e) {
     alert('Error deleting ticket: ' + e.message);
+  }
+}
+
+// =========================================================================
+// PUSH NOTIFICATIONS CENTER (Single User & Broadcast)
+// =========================================================================
+function toggleNotifTarget() {
+  const type = document.getElementById('notif-target-type')?.value || 'all';
+  const group = document.getElementById('notif-user-group');
+  if (group) group.style.display = type === 'user' ? 'block' : 'none';
+}
+
+async function fetchNotificationPanel() {
+  try {
+    const res = await fetch(`${API_BASE}/admin/notifications/info`);
+    const json = await res.json();
+    if (!json.success || !json.data) return;
+
+    const { firebaseStatus, totalUsers, fcmReadyCount, users, history } = json.data;
+    const statusEl = document.getElementById('notif-firebase-status');
+    if (statusEl) {
+      statusEl.innerText = firebaseStatus?.initialized ? 'Connected' : 'Not Configured';
+      statusEl.style.color = firebaseStatus?.initialized ? '#16A34A' : '#DC2626';
+    }
+    const fcmEl = document.getElementById('notif-fcm-count');
+    if (fcmEl) fcmEl.innerText = fcmReadyCount || 0;
+    const totalEl = document.getElementById('notif-total-users');
+    if (totalEl) totalEl.innerText = totalUsers || 0;
+
+    const sel = document.getElementById('notif-user-select');
+    if (sel) {
+      if (!users || users.length === 0) {
+        sel.innerHTML = '<option value="">No users found</option>';
+      } else {
+        sel.innerHTML = users
+          .map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)} — ${escapeHtml(u.phone || u.email || u.id)} ${u.hasFcm ? '✅ (FCM Ready)' : '⚠️ (No Token)'}</option>`)
+          .join('');
+      }
+    }
+
+    renderNotifHistory(history || []);
+  } catch (e) {
+    console.error('fetchNotificationPanel error:', e);
+  }
+}
+
+function renderNotifHistory(history) {
+  const tbody = document.getElementById('notif-history-tbody');
+  if (!tbody) return;
+  if (!history || history.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="loading-state">No notifications sent yet in this session.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = history.map(h => `
+    <tr>
+      <td>${new Date(h.createdAt).toLocaleString()}</td>
+      <td><b>${escapeHtml(h.title)}</b><br><span style="font-size:12px;color:#64748b;">${escapeHtml(h.body)}</span></td>
+      <td>${escapeHtml(h.target)}</td>
+      <td><span class="badge badge-info">${escapeHtml(h.type)}</span></td>
+      <td>${h.successCount || 0} ok / ${h.failureCount || 0} fail</td>
+      <td><span class="badge ${h.status === 'Sent' ? 'badge-success' : 'badge-warning'}">${escapeHtml(h.status)}</span></td>
+    </tr>
+  `).join('');
+}
+
+async function sendAdminPushNotification(e) {
+  e.preventDefault();
+  const btn = document.getElementById('notif-send-btn');
+  const targetType = document.getElementById('notif-target-type')?.value || 'all';
+  const userId = document.getElementById('notif-user-select')?.value || '';
+  const type = document.getElementById('notif-type')?.value || 'offer';
+  const title = document.getElementById('notif-title')?.value.trim() || '';
+  const body = document.getElementById('notif-body')?.value.trim() || '';
+
+  if (!title || !body) {
+    alert('Please enter both Title and Message.');
+    return;
+  }
+  if (targetType === 'user' && !userId) {
+    alert('Please select a user.');
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`${API_BASE}/admin/notifications/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetType, userId, type, title, body })
+    });
+    const json = await res.json();
+    if (json.success) {
+      showToast(json.message || 'Push notification sent!');
+      document.getElementById('notif-title').value = '';
+      document.getElementById('notif-body').value = '';
+      fetchNotificationPanel();
+    } else {
+      alert(json.message || 'Failed to send notification');
+    }
+  } catch (err) {
+    alert('Error sending notification: ' + err.message);
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }

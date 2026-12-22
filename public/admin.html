@@ -110,6 +110,10 @@
           <span>Contact Inquiries</span>
           <span class="badge badge-primary" id="contacts-badge">0</span>
         </button>
+        <button class="nav-item" data-tab="notifications">
+          <i class="fa-solid fa-bell"></i>
+          <span>Push Notifications</span>
+        </button>
 
         <div class="nav-section-title">USERS & COMPLIANCE</div>
         <button class="nav-item" data-tab="users">
@@ -692,6 +696,101 @@
               </thead>
               <tbody id="offers-tbody">
                 <tr><td colspan="6" class="loading-state">Loading offers...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: PUSH NOTIFICATIONS -->
+      <section id="tab-notifications" class="tab-pane">
+        <div class="stats-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 20px;">
+          <div class="stat-card">
+            <div class="stat-icon icon-blue"><i class="fa-solid fa-fire"></i></div>
+            <div class="stat-details">
+              <span class="stat-label">Firebase FCM Status</span>
+              <h3 class="stat-value" id="notif-firebase-status" style="font-size: 18px;">Checking...</h3>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon icon-green"><i class="fa-solid fa-mobile-screen-button"></i></div>
+            <div class="stat-details">
+              <span class="stat-label">Push-Enabled Devices</span>
+              <h3 class="stat-value" id="notif-fcm-count">0</h3>
+            </div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-icon icon-purple"><i class="fa-solid fa-users"></i></div>
+            <div class="stat-details">
+              <span class="stat-label">Total Registered Users</span>
+              <h3 class="stat-value" id="notif-total-users">0</h3>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+          <div class="card-header">
+            <h3><i class="fa-solid fa-paper-plane" style="color: #FF6B00;"></i> Send Push Notification</h3>
+            <span class="badge badge-info">Instant FCM Alert</span>
+          </div>
+          <form id="push-notif-form" onsubmit="sendAdminPushNotification(event)" style="padding: 20px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 16px;">
+              <div class="form-group">
+                <label>Send To *</label>
+                <select id="notif-target-type" class="form-control" onchange="toggleNotifTarget()">
+                  <option value="all">All Users (Broadcast Offer / Alert)</option>
+                  <option value="user">Particular User</option>
+                </select>
+              </div>
+              <div class="form-group" id="notif-user-group" style="display: none;">
+                <label>Select User *</label>
+                <select id="notif-user-select" class="form-control">
+                  <option value="">Loading users...</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Category / Type</label>
+                <select id="notif-type" class="form-control">
+                  <option value="offer">New Offer / Cashback</option>
+                  <option value="alert">Important Alert</option>
+                  <option value="kyc">KYC Reminder</option>
+                  <option value="update">App Update</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom: 16px;">
+              <label>Notification Title *</label>
+              <input type="text" id="notif-title" class="form-control" required placeholder="e.g. Flat ₹50 Cashback on Mobile Recharge!">
+            </div>
+            <div class="form-group" style="margin-bottom: 20px;">
+              <label>Notification Message *</label>
+              <textarea id="notif-body" class="form-control" rows="3" required placeholder="e.g. Use code FLAME50 on your next prepaid recharge today."></textarea>
+            </div>
+            <button type="submit" id="notif-send-btn" class="btn btn-primary">
+              <i class="fa-solid fa-paper-plane"></i>
+              <span>Send Notification Now</span>
+            </button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3><i class="fa-solid fa-clock-rotate-left"></i> Recent Sent Notifications</h3>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Title & Message</th>
+                  <th>Target</th>
+                  <th>Type</th>
+                  <th>Delivered</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="notif-history-tbody">
+                <tr><td colspan="6" class="loading-state">No notifications sent yet in this session.</td></tr>
               </tbody>
             </table>
           </div>

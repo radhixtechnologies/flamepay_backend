@@ -157,7 +157,11 @@ async function sendPushNotification({ token, tokens, title, body, data = {} }) {
         data: stringData,
         android: {
           priority: 'high',
-          notification: { channelId: 'flamepay_default_channel' }
+          notification: {
+            channelId: 'flamepay_default_channel',
+            icon: 'ic_stat_flamepay',
+            color: '#FF6B00'
+          }
         },
         apns: {
           payload: {

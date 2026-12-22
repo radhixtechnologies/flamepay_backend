@@ -2,6 +2,10 @@ const express = require('express');
 const router = express.Router();
 const db = require('../data/db');
 const cyrus = require('../services/cyrus');
+const firebaseAdmin = require('../services/firebaseAdmin');
+
+// Recent push notifications sent from admin panel (in-memory log)
+const notificationHistory = [];
 
 // Ensure Admin reads always reflect latest MySQL state across workers / phpMyAdmin edits
 router.use(async (req, res, next) => {
@@ -362,7 +366,34 @@ router.post('/offers', (req, res) => {
   db.offers.unshift(newOffer);
   if (typeof db.saveOffers === 'function') db.saveOffers();
 
-  res.status(201).json({ success: true, message: 'Offer created successfully', data: newOffer });
+  // Auto-broadcast push notification to all FCM-registered users when a new offer is posted
+  let pushResult = null;
+  if (req.body.sendNotification !== false && req.body.sendNotification !== 'false') {
+    const tokens = (db.users || []).map(u => u.fcmToken).filter(Boolean);
+    if (tokens.length > 0) {
+      firebaseAdmin.sendPushNotification({
+        tokens,
+        title: `🎁 New Offer: ${newOffer.title}`,
+        body: `${newOffer.description || newOffer.discount} — Use code ${newOffer.code}`,
+        data: { type: 'offer', offerId: newOffer.id, code: newOffer.code }
+      }).then((r) => {
+        notificationHistory.unshift({
+          id: 'NTF_' + Date.now().toString().slice(-6),
+          title: `🎁 New Offer: ${newOffer.title}`,
+          body: `${newOffer.description || newOffer.discount} — Use code ${newOffer.code}`,
+          target: `All Users (${tokens.length})`,
+          type: 'offer',
+          successCount: r.successCount || 0,
+          failureCount: r.failureCount || 0,
+          status: r.success ? 'Sent' : (r.error || 'Failed'),
+          createdAt: new Date().toISOString()
+        });
+      }).catch(() => {});
+      pushResult = { queued: true, recipients: tokens.length };
+    }
+  }
+
+  res.status(201).json({ success: true, message: 'Offer created successfully', data: newOffer, push: pushResult });
 });
 
 router.put('/offers/:id', (req, res) => {
@@ -439,6 +470,105 @@ router.delete('/contact-tickets/:id', (req, res) => {
   const removed = db.supportTickets.splice(idx, 1)[0];
   if (typeof db.saveContacts === 'function') db.saveContacts();
   res.json({ success: true, message: 'Ticket deleted successfully', data: removed });
+});
+
+// --- PUSH NOTIFICATIONS MANAGEMENT (Single User & Broadcast) ---
+router.get('/notifications/info', (req, res) => {
+  const users = (db.users || []).map(u => ({
+    id: u.id,
+    name: u.name || 'FlamePay User',
+    phone: u.phone || '',
+    email: u.email || '',
+    hasFcm: Boolean(u.fcmToken),
+    fcmPlatform: u.fcmPlatform || '',
+    fcmUpdatedAt: u.fcmUpdatedAt || ''
+  }));
+  const fcmReadyCount = users.filter(u => u.hasFcm).length;
+  res.json({
+    success: true,
+    data: {
+      firebaseStatus: firebaseAdmin.getStatus(),
+      totalUsers: users.length,
+      fcmReadyCount,
+      users,
+      history: notificationHistory.slice(0, 50)
+    }
+  });
+});
+
+router.post('/notifications/send', async (req, res) => {
+  const { targetType = 'all', userId = '', title = '', body = '', type = 'offer' } = req.body || {};
+  const cleanTitle = String(title).trim();
+  const cleanBody = String(body).trim();
+  if (!cleanTitle || !cleanBody) {
+    return res.status(400).json({ success: false, message: 'Notification title and message are required.' });
+  }
+
+  if (typeof db.reloadFromMySql === 'function') {
+    await db.reloadFromMySql();
+  }
+
+  let tokens = [];
+  let targetLabel = 'All Users';
+
+  if (targetType === 'user') {
+    const targetUser = (db.users || []).find(u => u.id === userId || u.phone === userId);
+    if (!targetUser) {
+      return res.status(404).json({ success: false, message: 'Selected user not found.' });
+    }
+    if (!targetUser.fcmToken) {
+      return res.status(400).json({
+        success: false,
+        message: `${targetUser.name || targetUser.id} does not have a registered FCM push token yet (ask them to open the app once).`
+      });
+    }
+    tokens = [targetUser.fcmToken];
+    targetLabel = `${targetUser.name || targetUser.id} (${targetUser.phone || targetUser.email || targetUser.id})`;
+  } else {
+    tokens = [...new Set((db.users || []).map(u => u.fcmToken).filter(Boolean))];
+    if (tokens.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'No users have registered FCM tokens yet.'
+      });
+    }
+    targetLabel = `All Users (${tokens.length})`;
+  }
+
+  const result = await firebaseAdmin.sendPushNotification({
+    tokens,
+    title: cleanTitle,
+    body: cleanBody,
+    data: { type: String(type || 'offer'), title: cleanTitle, body: cleanBody }
+  });
+
+  const entry = {
+    id: 'NTF_' + Date.now().toString().slice(-6),
+    title: cleanTitle,
+    body: cleanBody,
+    target: targetLabel,
+    type: String(type || 'offer'),
+    successCount: result.successCount || 0,
+    failureCount: result.failureCount || 0,
+    status: result.success ? 'Sent' : (result.error || 'Failed'),
+    createdAt: new Date().toISOString()
+  };
+  notificationHistory.unshift(entry);
+  if (notificationHistory.length > 50) notificationHistory.pop();
+
+  if (!result.success) {
+    return res.status(400).json({
+      success: false,
+      message: result.error || 'Failed to send push notification.',
+      data: entry
+    });
+  }
+
+  res.json({
+    success: true,
+    message: `Push notification sent to ${result.successCount} device(s)${result.failureCount ? ` (${result.failureCount} failed)` : ''}.`,
+    data: entry
+  });
 });
 
 module.exports = router;
